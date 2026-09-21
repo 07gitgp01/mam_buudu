@@ -5,6 +5,7 @@ import '../../services/auth_local_service.dart';
 import '../../services/sync_service.dart';
 import '../../services/biometric_service.dart';
 import '../../widgets/phone_picker_field.dart';
+import 'qr_scan_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -258,6 +259,17 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                 onPressed: () => setState(() => _showFamilleStep = true),
                 icon: const Icon(Icons.arrow_back)),
         title: Text(_showFamilleStep ? 'Trouver ma famille' : 'Se connecter'),
+        actions: [
+          if (_showFamilleStep)
+            IconButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const QrScanScreen()),
+              ),
+              icon: const Icon(Icons.qr_code_scanner),
+              tooltip: 'Scanner un QR code',
+            ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(4),
           child: LinearProgressIndicator(

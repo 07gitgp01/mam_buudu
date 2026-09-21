@@ -6,114 +6,49 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/family_story.dart';
-// import '../services/auth_service.dart'; // Service à créer plus tard
+import 'api_service.dart';
 
-/// Service pour gérer les stories familiales temporaires
+/// Service pour gérer les stories familiales, synchronisées avec l'API
+/// (mam_buudu-api, endpoints /api/stories et /api/uploads/story-media).
 class FamilyStoryService {
   static final FamilyStoryService _instance = FamilyStoryService._internal();
   factory FamilyStoryService() => _instance;
   FamilyStoryService._internal();
 
-  // TODO: Remplacer par le vrai AuthService quand disponible
-  dynamic _authService; // AuthService temporaire
   final List<FamilyStory> _stories = [];
-  final StreamController<List<FamilyStory>> _storiesController = 
+  final StreamController<List<FamilyStory>> _storiesController =
       StreamController<List<FamilyStory>>.broadcast();
-  
+
   List<FamilyStory> get stories => List.unmodifiable(_stories);
   Stream<List<FamilyStory>> get storiesStream => _storiesController.stream;
 
-  /// Initialiser le service et charger les stories existantes
   Future<void> initialize() async {
-    // Initialiser l'auth service temporaire
-    _authService = _TempAuthService();
-    await _loadStories();
-    _startExpirationTimer();
-    
-    // S'assurer que le stream est notifié après l'initialisation
-    _storiesController.add(_stories);
+    await refresh();
   }
 
-  /// Charger toutes les stories depuis le stockage local
-  Future<void> _loadStories() async {
+  /// Recharge la liste des stories actives de la famille depuis l'API.
+  Future<void> refresh() async {
     try {
-      final directory = await getApplicationDocumentsDirectory();
-      final storiesFile = File(path.join(directory.path, 'family_stories.json'));
-      
+      final response = await ApiService.get('/api/stories?limit=50');
+      if (response.statusCode != 200) return;
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final data = body['data'] as List? ?? [];
       _stories.clear();
-      
-      if (await storiesFile.exists()) {
-        final content = await storiesFile.readAsString();
-        
-        if (content.isNotEmpty) {
-          try {
-            // Essayer de parser comme un JSON array
-            final List<dynamic> storiesJson = [];
-            final lines = content.split('\n').where((s) => s.isNotEmpty).toList();
-            
-            for (final line in lines) {
-              try {
-                // Parser chaque ligne comme JSON
-                final Map<String, dynamic> storyJson = jsonDecode(line.trim()) as Map<String, dynamic>;
-                storiesJson.add(storyJson);
-              } catch (e) {
-                debugPrint('Erreur parsing JSON line: $line, error: $e');
-              }
-            }
-            
-            for (final storyJson in storiesJson) {
-              if (storyJson.isNotEmpty && storyJson is Map<String, dynamic>) {
-                try {
-                  debugPrint('Tentative parsing story: ${storyJson.keys}');
-                  final story = FamilyStory.fromJson(storyJson);
-                  if (!story.isExpired) {
-                    _stories.add(story);
-                    debugPrint('Story chargée avec succès: ${story.id}');
-                  }
-                } catch (e) {
-                  debugPrint('ERREUR parsing story: $storyJson');
-                  debugPrint('ERREUR details: $e');
-                  debugPrint('ERREUR type: ${e.runtimeType}');
-                }
-              } else {
-                debugPrint('StoryJson invalide: $storyJson (type: ${storyJson.runtimeType})');
-              }
-            }
-            
-            _stories.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-          } catch (e) {
-            debugPrint('Erreur parsing stories JSON: $e');
-            // Si le parsing échoue, créer un fichier vide
-            await storiesFile.writeAsString('');
-          }
+      for (final j in data) {
+        try {
+          _stories.add(FamilyStory.fromApiJson(j as Map<String, dynamic>));
+        } catch (e) {
+          // Une story malformée ne doit pas faire échouer tout le chargement.
+          debugPrint('Story ignorée (parsing invalide): $e');
         }
       }
-      
-      debugPrint('Stories chargées: ${_stories.length}');
+      _storiesController.add(_stories);
     } catch (e) {
       debugPrint('Erreur lors du chargement des stories: $e');
-      _stories.clear();
     }
   }
 
-  /// Sauvegarder les stories dans le stockage local
-  Future<void> _saveStories() async {
-    try {
-      final directory = await getApplicationDocumentsDirectory();
-      final storiesFile = File(path.join(directory.path, 'family_stories.json'));
-      
-      // Utiliser un format JSON array correct
-      final storiesJson = _stories.map((s) => s.toJson()).toList();
-      final jsonString = storiesJson.map((s) => jsonEncode(s)).join('\n');
-      
-      await storiesFile.writeAsString(jsonString);
-      debugPrint('Stories sauvegardées: ${_stories.length}');
-    } catch (e) {
-      debugPrint('Erreur lors de la sauvegarde des stories: $e');
-    }
-  }
-
-  /// Créer une nouvelle story
+  /// Crée une story : upload du média local puis création côté API.
   Future<FamilyStory?> createStory({
     required String mediaUrl,
     required StoryMediaType mediaType,
@@ -121,34 +56,34 @@ class FamilyStoryService {
     StoryPrivacy privacy = StoryPrivacy.family,
     List<String>? allowedViewerIds,
     StoryFilter filter = StoryFilter.none,
+    String? tag,
+    List<String>? notifyUserIds,
   }) async {
     try {
-      final currentUser = await _authService.getCurrentUser();
-      if (currentUser == null) {
-        throw Exception('Utilisateur non connecté');
+      final uploaded = mediaType == StoryMediaType.audio
+          ? await ApiService.uploadStoryAudio(File(mediaUrl))
+          : await ApiService.uploadStoryMedia(File(mediaUrl));
+      if (uploaded == null) {
+        debugPrint('Erreur lors de l\'upload du média de la story');
+        return null;
       }
 
-      final story = FamilyStory(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        creatorId: currentUser.id,
-        creatorName: currentUser.displayName ?? 'Utilisateur',
-        creatorAvatar: currentUser.photoURL,
-        mediaUrl: mediaUrl,
-        mediaType: mediaType,
-        caption: caption,
-        createdAt: DateTime.now(),
-        expiresAt: DateTime.now().add(const Duration(hours: 24)),
-        viewerIds: [],
-        allowedViewerIds: allowedViewerIds,
-        privacy: privacy,
-        filter: filter,
-      );
+      final response = await ApiService.post('/api/stories', {
+        'caption': caption,
+        'mediaUrl': uploaded['mediaUrl'],
+        'mediaType': uploaded['mediaType'],
+        'privacy': privacy.name,
+        'expiresAt': DateTime.now().add(const Duration(hours: 24)).toUtc().toIso8601String(),
+        if (tag != null) 'tag': tag,
+        // notifyUserIds absent/null = notifier toute la famille (comportement API par défaut).
+        if (notifyUserIds != null) 'notifyUserIds': notifyUserIds,
+      });
+      if (response.statusCode != 201) return null;
 
+      final story = FamilyStory.fromApiJson(jsonDecode(response.body) as Map<String, dynamic>);
       _stories.insert(0, story);
-      await _saveStories();
       _storiesController.add(_stories);
       debugPrint('Story créée avec succès: ${story.id}');
-
       return story;
     } catch (e) {
       debugPrint('Erreur lors de la création de la story: $e');
@@ -156,98 +91,17 @@ class FamilyStoryService {
     }
   }
 
-  /// Prendre une photo pour une story
-  Future<String?> takePhoto() async {
-    try {
-      final picker = ImagePicker();
-      final XFile? photo = await picker.pickImage(
-        source: ImageSource.camera,
-        maxWidth: 1080,
-        maxHeight: 1920,
-        imageQuality: 85,
-      );
-
-      if (photo != null) {
-        final directory = await getApplicationDocumentsDirectory();
-        final fileName = 'story_${DateTime.now().millisecondsSinceEpoch}.jpg';
-        final savedFile = File(path.join(directory.path, fileName));
-        
-        await File(photo.path).copy(savedFile.path);
-        return savedFile.path;
-      }
-    } catch (e) {
-      debugPrint('Erreur lors de la prise de photo: $e');
-    }
-    return null;
-  }
-
-  /// Choisir une vidéo pour une story
-  Future<String?> pickVideo() async {
-    try {
-      final picker = ImagePicker();
-      final XFile? video = await picker.pickVideo(
-        source: ImageSource.camera,
-        maxDuration: const Duration(seconds: 30),
-      );
-
-      if (video != null) {
-        final directory = await getApplicationDocumentsDirectory();
-        final fileName = 'story_${DateTime.now().millisecondsSinceEpoch}.mp4';
-        final savedFile = File(path.join(directory.path, fileName));
-        
-        await File(video.path).copy(savedFile.path);
-        return savedFile.path;
-      }
-    } catch (e) {
-      debugPrint('Erreur lors de l\'enregistrement vidéo: $e');
-    }
-    return null;
-  }
-
-  /// Choisir une photo depuis la galerie
-  Future<String?> pickPhotoFromGallery() async {
-    try {
-      final picker = ImagePicker();
-      final XFile? photo = await picker.pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1080,
-        maxHeight: 1920,
-        imageQuality: 85,
-      );
-
-      if (photo != null) {
-        final directory = await getApplicationDocumentsDirectory();
-        final fileName = 'story_${DateTime.now().millisecondsSinceEpoch}.jpg';
-        final savedFile = File(path.join(directory.path, fileName));
-        
-        await File(photo.path).copy(savedFile.path);
-        return savedFile.path;
-      }
-    } catch (e) {
-      debugPrint('Erreur lors du choix de photo: $e');
-    }
-    return null;
-  }
-
-  /// Marquer une story comme vue
+  /// Marque une story comme vue.
   Future<void> markStoryAsViewed(String storyId) async {
     try {
-      final currentUser = await _authService.getCurrentUser();
-      if (currentUser == null) return;
+      await ApiService.post('/api/stories/$storyId/view', {});
 
-      final storyIndex = _stories.indexWhere((s) => s.id == storyId);
-      if (storyIndex == -1) return;
-
-      final story = _stories[storyIndex];
-      if (!story.viewerIds.contains(currentUser.id)) {
-        final updatedStory = story.copyWith(
-          viewerIds: [...story.viewerIds, currentUser.id],
-          viewCount: story.viewCount + 1,
+      final index = _stories.indexWhere((s) => s.id == storyId);
+      if (index != -1 && !_stories[index].isViewedByCurrentUser) {
+        _stories[index] = _stories[index].copyWith(
           isViewedByCurrentUser: true,
+          viewCount: _stories[index].viewCount + 1,
         );
-
-        _stories[storyIndex] = updatedStory;
-        await _saveStories();
         _storiesController.add(_stories);
       }
     } catch (e) {
@@ -255,118 +109,70 @@ class FamilyStoryService {
     }
   }
 
-  /// Ajouter une réaction à une story
+  /// Ajoute (ou remplace) sa réaction sur une story.
   Future<void> addReaction(String storyId, String emoji) async {
     try {
-      final currentUser = await _authService.getCurrentUser();
-      if (currentUser == null) return;
+      final response = await ApiService.post('/api/stories/$storyId/react', {'emoji': emoji});
+      if (response.statusCode != 204) return;
 
-      final storyIndex = _stories.indexWhere((s) => s.id == storyId);
-      if (storyIndex == -1) return;
-
-      final story = _stories[storyIndex];
-      
-      // Vérifier si l'utilisateur a déjà réagi
-      final existingReaction = story.reactions
-          .where((r) => r.userId == currentUser.id)
-          .firstOrNull;
-
-      List<StoryReaction> updatedReactions;
-      if (existingReaction != null) {
-        // Mettre à jour la réaction existante
-        updatedReactions = story.reactions.map((r) {
-          if (r.id == existingReaction.id) {
-            return StoryReaction(
-              id: r.id,
-              storyId: r.storyId,
-              userId: r.userId,
-              userName: r.userName,
-              emoji: emoji,
-              createdAt: r.createdAt,
-            );
-          }
-          return r;
-        }).toList();
-      } else {
-        // Ajouter une nouvelle réaction
-        final reaction = StoryReaction(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          storyId: storyId,
-          userId: currentUser.id,
-          userName: currentUser.displayName ?? 'Utilisateur',
-          emoji: emoji,
-          createdAt: DateTime.now(),
+      final index = _stories.indexWhere((s) => s.id == storyId);
+      if (index != -1) {
+        _stories[index] = _stories[index].copyWith(
+          apiReactionsCount: (_stories[index].apiReactionsCount ?? 0) + 1,
         );
-        updatedReactions = [...story.reactions, reaction];
+        _storiesController.add(_stories);
       }
-
-      final updatedStory = story.copyWith(reactions: updatedReactions);
-      _stories[storyIndex] = updatedStory;
-      await _saveStories();
-      _storiesController.add(_stories);
     } catch (e) {
       debugPrint('Erreur lors de l\'ajout de réaction: $e');
     }
   }
 
-  /// Ajouter un commentaire à une story
-  Future<void> addComment(String storyId, String content) async {
+  /// Recharge l'arbre des commentaires (avec réponses) d'une story.
+  Future<void> fetchComments(String storyId) async {
     try {
-      final currentUser = await _authService.getCurrentUser();
-      if (currentUser == null) return;
+      final response = await ApiService.get('/api/stories/$storyId/comments');
+      if (response.statusCode != 200) return;
+      final list = jsonDecode(response.body) as List<dynamic>;
+      final comments = list.map((j) => StoryComment.fromApiJson(j as Map<String, dynamic>)).toList();
+      final totalCount = comments.fold<int>(0, (sum, c) => sum + 1 + c.replies.length);
 
-      final storyIndex = _stories.indexWhere((s) => s.id == storyId);
-      if (storyIndex == -1) return;
+      final index = _stories.indexWhere((s) => s.id == storyId);
+      if (index != -1) {
+        _stories[index] = _stories[index].copyWith(
+          comments: comments,
+          apiCommentsCount: totalCount,
+        );
+        _storiesController.add(_stories);
+      }
+    } catch (e) {
+      debugPrint('Erreur lors du chargement des commentaires: $e');
+    }
+  }
 
-      final story = _stories[storyIndex];
-      
-      final comment = StoryComment(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        storyId: storyId,
-        userId: currentUser.id,
-        userName: currentUser.displayName ?? 'Utilisateur',
-        userAvatar: currentUser.photoURL,
-        content: content,
-        createdAt: DateTime.now(),
-      );
+  /// Ajoute un commentaire (ou une réponse via [parentId]) à une story.
+  Future<void> addComment(String storyId, String content, {String? parentId}) async {
+    try {
+      final response = await ApiService.post('/api/stories/$storyId/comments', {
+        'content': content,
+        if (parentId != null) 'parentId': parentId,
+      });
+      if (response.statusCode != 201) return;
 
-      final updatedStory = story.copyWith(
-        comments: [...story.comments, comment],
-      );
-      _stories[storyIndex] = updatedStory;
-      await _saveStories();
-      _storiesController.add(_stories);
+      // Recharge l'arbre complet (commentaires + réponses) pour rester cohérent
+      // avec ce que le serveur a réellement enregistré.
+      await fetchComments(storyId);
     } catch (e) {
       debugPrint('Erreur lors de l\'ajout de commentaire: $e');
     }
   }
 
-  /// Supprimer une story
+  /// Supprime sa propre story.
   Future<void> deleteStory(String storyId) async {
     try {
-      final currentUser = await _authService.getCurrentUser();
-      if (currentUser == null) return;
+      final response = await ApiService.delete('/api/stories/$storyId');
+      if (response.statusCode != 204) return;
 
-      final storyIndex = _stories.indexWhere((s) => s.id == storyId);
-      if (storyIndex == -1) return;
-
-      final story = _stories[storyIndex];
-      if (story.creatorId != currentUser.id) {
-        throw Exception('Seul le créateur peut supprimer sa story');
-      }
-
-      // Supprimer le fichier média
-      try {
-        final mediaFile = File(story.mediaUrl);
-        if (await mediaFile.exists()) {
-          await mediaFile.delete();
-        }
-      } catch (e) {
-        debugPrint('Erreur lors de la suppression du fichier média: $e');
-      }
-
-      _stories.removeAt(storyIndex);
-      await _saveStories();
+      _stories.removeWhere((s) => s.id == storyId);
       _storiesController.add(_stories);
     } catch (e) {
       debugPrint('Erreur lors de la suppression de la story: $e');
@@ -380,64 +186,85 @@ class FamilyStoryService {
 
   /// Obtenir les stories créées par l'utilisateur courant
   Future<List<FamilyStory>> getMyStories() async {
-    try {
-      final currentUser = await _authService.getCurrentUser();
-      if (currentUser == null) return [];
+    final userId = await ApiService.getCurrentUserId();
+    if (userId == null) return [];
+    return _stories.where((story) => story.creatorId == userId && !story.isExpired).toList();
+  }
 
-      return _stories
-          .where((story) => story.creatorId == currentUser.id && !story.isExpired)
-          .toList();
+  /// Prendre une photo pour une story
+  Future<String?> takePhoto() async {
+    try {
+      final picker = ImagePicker();
+      final XFile? photo = await picker.pickImage(
+        source: ImageSource.camera,
+        maxWidth: 1080,
+        maxHeight: 1920,
+        imageQuality: 85,
+      );
+      if (photo == null) return null;
+      final directory = await getApplicationDocumentsDirectory();
+      final fileName = 'story_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final savedFile = File(path.join(directory.path, fileName));
+      await File(photo.path).copy(savedFile.path);
+      return savedFile.path;
     } catch (e) {
-      debugPrint('Erreur lors de la récupération de mes stories: $e');
-      return [];
+      debugPrint('Erreur lors de la prise de photo: $e');
+      return null;
     }
   }
 
-  /// Nettoyer les stories expirées
-  Future<void> cleanupExpiredStories() async {
+  /// Choisir une vidéo pour une story
+  Future<String?> pickVideo() async {
     try {
-      final expiredStories = _stories.where((story) => story.isExpired).toList();
-      
-      for (final story in expiredStories) {
-        // Supprimer les fichiers médias
-        try {
-          final mediaFile = File(story.mediaUrl);
-          if (await mediaFile.exists()) {
-            await mediaFile.delete();
-          }
-        } catch (e) {
-          debugPrint('Erreur lors de la suppression du fichier média expiré: $e');
-        }
-      }
-
-      _stories.removeWhere((story) => story.isExpired);
-      await _saveStories();
-      _storiesController.add(_stories);
+      final picker = ImagePicker();
+      final XFile? video = await picker.pickVideo(
+        source: ImageSource.camera,
+        maxDuration: const Duration(seconds: 30),
+      );
+      if (video == null) return null;
+      final directory = await getApplicationDocumentsDirectory();
+      final fileName = 'story_${DateTime.now().millisecondsSinceEpoch}.mp4';
+      final savedFile = File(path.join(directory.path, fileName));
+      await File(video.path).copy(savedFile.path);
+      return savedFile.path;
     } catch (e) {
-      debugPrint('Erreur lors du nettoyage des stories expirées: $e');
+      debugPrint('Erreur lors de l\'enregistrement vidéo: $e');
+      return null;
     }
   }
 
-  /// Démarrer le timer pour nettoyer automatiquement les stories expirées
-  void _startExpirationTimer() {
-    Timer.periodic(const Duration(minutes: 5), (timer) {
-      cleanupExpiredStories();
-    });
+  /// Choisir une photo depuis la galerie
+  Future<String?> pickPhotoFromGallery() async {
+    try {
+      final picker = ImagePicker();
+      final XFile? photo = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1080,
+        maxHeight: 1920,
+        imageQuality: 85,
+      );
+      if (photo == null) return null;
+      final directory = await getApplicationDocumentsDirectory();
+      final fileName = 'story_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final savedFile = File(path.join(directory.path, fileName));
+      await File(photo.path).copy(savedFile.path);
+      return savedFile.path;
+    } catch (e) {
+      debugPrint('Erreur lors du choix de photo: $e');
+      return null;
+    }
   }
 
-  /// Appliquer un filtre à une image (simulation)
+  /// Applique un filtre à une image — non supporté côté API, retourne le chemin inchangé.
   Future<String> applyFilter(String imagePath, StoryFilter filter) async {
-    // Pour l'instant, retourne simplement le chemin original
-    // Dans une version future, implémenter le traitement d'image réel
     return imagePath;
   }
 
-  /// Obtenir les statistiques des stories
   Map<String, dynamic> getStoryStats() {
     final activeStories = _stories.where((s) => !s.isExpired).toList();
     final totalViews = activeStories.fold<int>(0, (sum, story) => sum + story.viewCount);
-    final totalReactions = activeStories.fold<int>(0, (sum, story) => sum + story.reactions.length);
-    final totalComments = activeStories.fold<int>(0, (sum, story) => sum + story.comments.length);
+    final totalReactions = activeStories.fold<int>(0, (sum, story) => sum + story.displayReactionsCount);
+    final totalComments = activeStories.fold<int>(0, (sum, story) => sum + story.displayCommentsCount);
 
     return {
       'activeStories': activeStories.length,
@@ -448,21 +275,7 @@ class FamilyStoryService {
     };
   }
 
-  /// Libérer les ressources
   void dispose() {
     _storiesController.close();
-  }
-}
-
-/// Service d'authentification temporaire pour les stories
-class _TempAuthService {
-  Future<Map<String, dynamic>?> getCurrentUser() async {
-    // TODO: Implémenter la vraie authentification
-    // Pour l'instant, retourne un utilisateur fictif
-    return {
-      'id': 'temp_user_123',
-      'displayName': 'Utilisateur Test',
-      'photoURL': null,
-    };
   }
 }

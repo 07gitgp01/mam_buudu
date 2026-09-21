@@ -60,8 +60,8 @@ class _TimelineScreenState extends State<TimelineScreen>
 
   Future<void> _initializeTimeline() async {
     try {
-      await _timelineService.initialize();
-      
+      // Écouter avant l'initialisation : le stream est broadcast, un
+      // événement émis avant l'abonnement serait perdu.
       _timelineService.eventsStream.listen((events) {
         if (mounted) {
           setState(() {
@@ -71,6 +71,15 @@ class _TimelineScreenState extends State<TimelineScreen>
           });
         }
       });
+
+      await _timelineService.initialize();
+      if (mounted) {
+        setState(() {
+          _events = _timelineService.events;
+          _filteredEvents = _timelineService.filterEvents(_currentFilter);
+          _isLoading = false;
+        });
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -254,8 +263,8 @@ class _TimelineScreenState extends State<TimelineScreen>
             onTap: () => _viewEventDetails(event),
             onReact: (eventId) => _addReaction(eventId),
             onComment: (eventId) => _showComments(eventId),
-            onEdit: () => _editEvent(event),
-            onDelete: () => _deleteEvent(event),
+            onEdit: event.isAuto ? null : () => _editEvent(event),
+            onDelete: event.isAuto ? null : () => _deleteEvent(event),
           );
         },
       ),
@@ -412,8 +421,7 @@ class _TimelineScreenState extends State<TimelineScreen>
   }
 
   void _addReaction(String eventId) async {
-    // Pour l'instant, on utilise un emoji par défaut
-    final success = await _timelineService.addReaction(eventId, '\u2764\ufe0f');
+    final success = await _timelineService.addReaction(eventId, '❤️');
     if (success) {
       HapticFeedback.lightImpact();
     }
@@ -672,9 +680,11 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
             ),
             const SizedBox(height: 16),
             _buildTextField(
+              // L'API ne stocke pas de lieu pour un événement timeline, seulement
+              // la personne concernée (champ "personne") — ce champ est réutilisé ici.
               controller: _locationController,
-              label: 'Localisation',
-              icon: Icons.location_on,
+              label: 'Personne concernée',
+              icon: Icons.person,
             ),
             
             const SizedBox(height: 24),
@@ -690,19 +700,11 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
             _buildImportanceSelector(),
             const SizedBox(height: 16),
             _buildVisibilitySelector(),
-            
-            const SizedBox(height: 24),
-            
-            // Médias
-            _buildSectionTitle('Médias'),
-            _buildMediaSection(),
-            
-            const SizedBox(height: 24),
-            
-            // Tags
-            _buildSectionTitle('Tags'),
-            _buildTagsSection(),
-            
+
+            // Médias et Tags retirés du formulaire : l'API /api/timeline ne
+            // stocke ni médias ni tags pour un événement, ils seraient donc
+            // perdus après le prochain rechargement depuis le serveur.
+
             const SizedBox(height: 32),
           ],
         ),
@@ -1410,9 +1412,9 @@ class EventDetailsScreen extends StatelessWidget {
             if (event.location != null)
               _buildMetadataItem(
                 context,
-                'Localisation',
+                'Personne concernée',
                 event.location!,
-                Icons.location_on,
+                Icons.person,
               ),
             
             _buildMetadataItem(
@@ -1455,7 +1457,7 @@ class EventDetailsScreen extends StatelessWidget {
               ),
               const SizedBox(height: 24),
             ],
-            
+
             // Statistiques
             Row(
               children: [
@@ -1493,6 +1495,43 @@ class EventDetailsScreen extends StatelessWidget {
     );
   }
 
+  Widget _buildStatCard(
+    BuildContext context,
+    String label,
+    String value,
+    IconData icon,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceVariant,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          Icon(
+            icon,
+            color: Theme.of(context).colorScheme.primary,
+            size: 24,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            value,
+            style: FamilyConnectTheme.h4.copyWith(
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
+          ),
+          Text(
+            label,
+            style: FamilyConnectTheme.bodySmall.copyWith(
+              color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildMetadataItem(
     BuildContext context,
     String label,
@@ -1526,43 +1565,6 @@ class EventDetailsScreen extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatCard(
-    BuildContext context,
-    String label,
-    String value,
-    IconData icon,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceVariant,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        children: [
-          Icon(
-            icon,
-            color: Theme.of(context).colorScheme.primary,
-            size: 24,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: FamilyConnectTheme.h4.copyWith(
-              color: Theme.of(context).colorScheme.onSurface,
-            ),
-          ),
-          Text(
-            label,
-            style: FamilyConnectTheme.bodySmall.copyWith(
-              color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
             ),
           ),
         ],
@@ -1657,7 +1659,7 @@ class EventCommentsScreen extends StatefulWidget {
 
 class _EventCommentsScreenState extends State<EventCommentsScreen> {
   final TimelineService _timelineService = TimelineService();
-  final _commentController = TextEditingController();
+  final TextEditingController _commentController = TextEditingController();
   bool _isLoading = false;
 
   @override
@@ -1671,7 +1673,6 @@ class _EventCommentsScreenState extends State<EventCommentsScreen> {
       ),
       body: Column(
         children: [
-          // Liste des commentaires
           Expanded(
             child: widget.event.comments.isEmpty
                 ? Center(
@@ -1691,47 +1692,42 @@ class _EventCommentsScreenState extends State<EventCommentsScreen> {
                     },
                   ),
           ),
-          
-          // Champ d'ajout de commentaire
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              border: Border(
-                top: BorderSide(
-                  color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.2),
-                ),
-              ),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _commentController,
-                    decoration: InputDecoration(
-                      hintText: 'Ajouter un commentaire...',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _commentController,
+                      decoration: InputDecoration(
+                        hintText: 'Ajouter un commentaire...',
+                        filled: true,
+                        fillColor: Theme.of(context).colorScheme.surfaceVariant,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                       ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
+                      minLines: 1,
+                      maxLines: 4,
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  onPressed: _isLoading ? null : _addComment,
-                  icon: _isLoading
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.send),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  IconButton(
+                    onPressed: _isLoading ? null : _addComment,
+                    icon: _isLoading
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(Icons.send, color: Theme.of(context).colorScheme.primary),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -1740,58 +1736,47 @@ class _EventCommentsScreenState extends State<EventCommentsScreen> {
   }
 
   Widget _buildCommentCard(TimelineComment comment) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceVariant,
-        borderRadius: BorderRadius.circular(12),
-      ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // En-tête du commentaire
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               CircleAvatar(
-                radius: 20,
-                backgroundColor: Theme.of(context).colorScheme.surface,
-                child: comment.userAvatar != null
-                    ? ClipOval(
-                        child: Image.file(
-                          File(comment.userAvatar!),
-                          fit: BoxFit.cover,
-                          width: 40,
-                          height: 40,
-                          errorBuilder: (context, error, stackTrace) {
-                            return Icon(
-                              Icons.person,
-                              color: Theme.of(context).colorScheme.onSurfaceVariant,
-                            );
-                          },
-                        ),
-                      )
-                    : Icon(
-                        Icons.person,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
+                radius: 16,
+                backgroundColor: Theme.of(context).colorScheme.surfaceVariant,
+                child: Icon(Icons.person, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Row(
+                      children: [
+                        Text(
+                          comment.userName,
+                          style: FamilyConnectTheme.bodyMedium.copyWith(
+                            color: Theme.of(context).colorScheme.onSurface,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          comment.timeAgo,
+                          style: FamilyConnectTheme.caption.copyWith(
+                            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
                     Text(
-                      comment.userName,
+                      comment.content,
                       style: FamilyConnectTheme.bodyMedium.copyWith(
                         color: Theme.of(context).colorScheme.onSurface,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      comment.timeAgo,
-                      style: FamilyConnectTheme.bodySmall.copyWith(
-                        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
                       ),
                     ),
                   ],
@@ -1799,69 +1784,36 @@ class _EventCommentsScreenState extends State<EventCommentsScreen> {
               ),
             ],
           ),
-          
-          const SizedBox(height: 12),
-          
-          // Contenu du commentaire
-          Text(
-            comment.content,
-            style: FamilyConnectTheme.bodyMedium.copyWith(
-              color: Theme.of(context).colorScheme.onSurface,
+          if (comment.replies.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 40, top: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: comment.replies.map(_buildReplyCard).toList(),
+              ),
             ),
-          ),
-          
-          // Réponses
-          if (comment.replies.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            ...comment.replies.map((reply) => _buildReplyCard(reply)),
-          ],
         ],
       ),
     );
   }
 
   Widget _buildReplyCard(TimelineComment reply) {
-    return Container(
-      margin: const EdgeInsets.only(top: 8, left: 16),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 16,
-                backgroundColor: Theme.of(context).colorScheme.surfaceVariant,
-                child: reply.userAvatar != null
-                    ? ClipOval(
-                        child: Image.file(
-                          File(reply.userAvatar!),
-                          fit: BoxFit.cover,
-                          width: 32,
-                          height: 32,
-                          errorBuilder: (context, error, stackTrace) {
-                            return Icon(
-                              Icons.person,
-                              size: 16,
-                              color: Theme.of(context).colorScheme.onSurfaceVariant,
-                            );
-                          },
-                        ),
-                      )
-                    : Icon(
-                        Icons.person,
-                        size: 16,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          CircleAvatar(
+            radius: 12,
+            backgroundColor: Theme.of(context).colorScheme.surfaceVariant,
+            child: Icon(Icons.person, size: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
                     Text(
                       reply.userName,
@@ -1870,24 +1822,22 @@ class _EventCommentsScreenState extends State<EventCommentsScreen> {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
+                    const SizedBox(width: 6),
                     Text(
                       reply.timeAgo,
-                      style: FamilyConnectTheme.bodySmall.copyWith(
-                        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+                      style: FamilyConnectTheme.caption.copyWith(
+                        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-          
-          const SizedBox(height: 8),
-          
-          Text(
-            reply.content,
-            style: FamilyConnectTheme.bodySmall.copyWith(
-              color: Theme.of(context).colorScheme.onSurface,
+                Text(
+                  reply.content,
+                  style: FamilyConnectTheme.bodySmall.copyWith(
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -1899,28 +1849,13 @@ class _EventCommentsScreenState extends State<EventCommentsScreen> {
     final content = _commentController.text.trim();
     if (content.isEmpty) return;
 
-    setState(() {
-      _isLoading = true;
-    });
+    setState(() => _isLoading = true);
+    final success = await _timelineService.addComment(widget.event.id, content);
+    setState(() => _isLoading = false);
 
-    try {
-      final success = await _timelineService.addComment(widget.event.id, content);
-      if (success && mounted) {
-        _commentController.clear();
-        HapticFeedback.lightImpact();
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erreur: $e')),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
+    if (success) {
+      _commentController.clear();
+      setState(() {});
     }
   }
 

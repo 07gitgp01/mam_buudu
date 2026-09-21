@@ -10,6 +10,7 @@ import 'union_form_screen.dart';
 import 'ajout_enfant_screen.dart';
 import '../services/sync_service.dart';
 import '../services/api_service.dart';
+import 'person_album_screen.dart';
 
 class PersonDetailScreen extends StatefulWidget {
   final String personneId;
@@ -161,6 +162,19 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       appBar: AppBar(
         title: Text(_personne!.nomComplet),
         actions: [
+          IconButton(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => PersonAlbumScreen(
+                  personneId: _personne!.id,
+                  personneNom: _personne!.nomComplet,
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.photo_library_outlined),
+            tooltip: 'Album photo',
+          ),
           if (_canEdit) ...[
             IconButton(
               onPressed: _editPersonne,

@@ -16,6 +16,9 @@ import '../services/sync_service.dart';
 import '../services/api_service.dart';
 import '../screens/admin/membres_admin_screen.dart';
 import '../screens/wizard_screen.dart';
+import '../screens/galerie_screen.dart';
+import '../screens/historique_screen.dart';
+import '../screens/invite_screen.dart';
 
 /// Élément de navigation pour la barre inférieure
 class NavigationItem {
@@ -416,6 +419,16 @@ class _FamilyNavigationState extends State<FamilyNavigation>
                 children: [
                   if (_userRole == 'admin' || _userRole == 'gestionnaire') ...[
                     _buildMenuItem(
+                      icon: Icons.qr_code,
+                      title: 'Inviter',
+                      subtitle: 'Code famille et QR code lecture seule',
+                      onTap: () {
+                        Navigator.pop(context);
+                        _navigateToScreen('invite');
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    _buildMenuItem(
                       icon: Icons.manage_accounts,
                       title: 'Administration des membres',
                       subtitle: 'Gérer les rôles des membres',
@@ -426,6 +439,30 @@ class _FamilyNavigationState extends State<FamilyNavigation>
                     ),
                     const SizedBox(height: 8),
                   ],
+
+                  _buildMenuItem(
+                    icon: Icons.photo_library_outlined,
+                    title: 'Galerie photo',
+                    subtitle: 'Toutes les photos de la famille',
+                    onTap: () {
+                      Navigator.pop(context);
+                      _navigateToScreen('galerie');
+                    },
+                  ),
+
+                  const SizedBox(height: 8),
+
+                  _buildMenuItem(
+                    icon: Icons.history,
+                    title: 'Historique familial',
+                    subtitle: 'Journal des activités de la famille',
+                    onTap: () {
+                      Navigator.pop(context);
+                      _navigateToScreen('historique');
+                    },
+                  ),
+
+                  const SizedBox(height: 8),
 
                   _buildMenuItem(
                     icon: Icons.emoji_events,
@@ -822,6 +859,30 @@ class _FamilyNavigationState extends State<FamilyNavigation>
   /// Naviguer vers un écran spécifique
   void _navigateToScreen(String screenName) {
     switch (screenName) {
+      case 'invite':
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const InviteScreen(),
+          ),
+        );
+        break;
+      case 'galerie':
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const GalerieScreen(),
+          ),
+        );
+        break;
+      case 'historique':
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const HistoriqueScreen(),
+          ),
+        );
+        break;
       case 'gamification':
         Navigator.push(
           context,
@@ -959,6 +1020,10 @@ class _FamilyNavigationState extends State<FamilyNavigation>
             onPressed: () async {
               final nav = Navigator.of(context);
               nav.pop();
+              // ApiService détient la vraie session (celle vérifiée par
+              // AuthSplashScreen) ; AuthLocalService est un système
+              // d'auth locale hérité qui n'est plus utilisé pour la connexion.
+              await ApiService.clearToken();
               await _authService.logout();
               if (mounted) {
                 nav.pushNamedAndRemoveUntil('/landing', (route) => false);

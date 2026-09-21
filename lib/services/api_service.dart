@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../database/database_helper.dart';
@@ -14,7 +15,7 @@ class FamilleInfo {
 }
 
 class ApiService {
-  static const String _baseUrl = 'http://10.10.0.34:3000';
+  static const String _baseUrl = 'https://mam-buudu-api.onrender.com';
   static const Duration _timeout = Duration(seconds: 15);
 
   // ── Token JWT ────────────────────────────────────────────────────────────────
@@ -273,6 +274,23 @@ class ApiService {
     }
   }
 
+  /// Régénère le mot de passe lecture seule (invalide l'ancien immédiatement,
+  /// donc tout QR d'invitation déjà généré devient caduc).
+  static Future<Map<String, String>?> regenerateViewonlyPassword() async {
+    try {
+      final response = await post('/api/auth/viewonly-credentials/regenerate', {});
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      return {
+        'username': body['viewonlyUsername'] as String? ?? '',
+        'password': body['viewonlyPassword'] as String? ?? '',
+        'familleCode': body['familleCode'] as String? ?? '',
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<List<FamilleInfo>> searchFamilles(String query) async {
     if (query.trim().isEmpty) return [];
     try {
@@ -327,6 +345,19 @@ class ApiService {
     } catch (e) {
       return 'Erreur réseau : $e';
     }
+  }
+
+  static Future<String?> getCurrentUserId() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('api_user_id');
+  }
+
+  static Future<String> getCurrentUserName() async {
+    final prefs = await SharedPreferences.getInstance();
+    final prenom = prefs.getString('api_user_prenom') ?? '';
+    final nom = prefs.getString('api_user_nom') ?? '';
+    final name = '$prenom $nom'.trim();
+    return name.isEmpty ? 'Moi' : name;
   }
 
   static Future<bool> userCanEdit() async {
@@ -403,5 +434,67 @@ class ApiService {
   static Future<http.Response> delete(String path) async {
     final headers = await _authHeaders();
     return http.delete(Uri.parse('$_baseUrl$path'), headers: headers).timeout(_timeout);
+  }
+
+  /// Upload un média (photo/vidéo) de story vers Cloudinary via l'API.
+  /// Retourne `{mediaUrl, mediaType}` ou `null` en cas d'échec.
+  static Future<Map<String, dynamic>?> uploadStoryMedia(File file) async {
+    try {
+      final token = await getToken();
+      final request = http.MultipartRequest('POST', Uri.parse('$_baseUrl/api/uploads/story-media'));
+      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.files.add(await http.MultipartFile.fromPath('media', file.path));
+      final streamed = await request.send().timeout(const Duration(seconds: 30));
+      final response = await http.Response.fromStream(streamed);
+      if (response.statusCode != 200) return null;
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Upload un message vocal de story vers Cloudinary via l'API.
+  /// Retourne `{mediaUrl, mediaType, duration}` ou `null` en cas d'échec.
+  static Future<Map<String, dynamic>?> uploadStoryAudio(File file) async {
+    try {
+      final token = await getToken();
+      final request = http.MultipartRequest('POST', Uri.parse('$_baseUrl/api/uploads/story-audio'));
+      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.files.add(await http.MultipartFile.fromPath('audio', file.path));
+      final streamed = await request.send().timeout(const Duration(seconds: 30));
+      final response = await http.Response.fromStream(streamed);
+      if (response.statusCode != 200) return null;
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Upload une photo dans l'album d'une personne (galerie).
+  /// Retourne le photo créé (JSON brut) ou `null` en cas d'échec.
+  static Future<Map<String, dynamic>?> uploadAlbumPhoto(
+    String personneId,
+    File file, {
+    String? caption,
+    String? datePrise,
+    String? lieuPrise,
+    List<String>? notifyUserIds,
+  }) async {
+    try {
+      final token = await getToken();
+      final request = http.MultipartRequest('POST', Uri.parse('$_baseUrl/api/photos/$personneId'));
+      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.files.add(await http.MultipartFile.fromPath('photo', file.path));
+      if (caption != null) request.fields['caption'] = caption;
+      if (datePrise != null) request.fields['datePrise'] = datePrise;
+      if (lieuPrise != null) request.fields['lieuPrise'] = lieuPrise;
+      if (notifyUserIds != null) request.fields['notifyUserIds'] = jsonEncode(notifyUserIds);
+      final streamed = await request.send().timeout(const Duration(seconds: 30));
+      final response = await http.Response.fromStream(streamed);
+      if (response.statusCode != 201) return null;
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
   }
 }

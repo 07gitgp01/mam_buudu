@@ -1,3 +1,5 @@
+import 'package:flutter/material.dart';
+
 /// Modèle pour les stories familiales temporaires
 class FamilyStory {
   final String id;
@@ -17,6 +19,11 @@ class FamilyStory {
   final List<StoryComment> comments;
   final bool isViewedByCurrentUser;
   final int viewCount;
+  // L'API renvoie des compteurs agrégés (pas les listes complètes) sur /api/stories ;
+  // ces champs priment sur reactions.length/comments.length quand renseignés.
+  final int? apiReactionsCount;
+  final int? apiCommentsCount;
+  final String? tag;
 
   const FamilyStory({
     required this.id,
@@ -36,7 +43,47 @@ class FamilyStory {
     this.comments = const [],
     this.isViewedByCurrentUser = false,
     this.viewCount = 0,
+    this.apiReactionsCount,
+    this.apiCommentsCount,
+    this.tag,
   });
+
+  int get displayReactionsCount => apiReactionsCount ?? reactions.length;
+  int get displayCommentsCount => apiCommentsCount ?? comments.length;
+
+  /// Construit une story depuis la réponse de l'API mam_buudu-api
+  /// (GET/POST /api/stories — voir shapeStory côté backend).
+  factory FamilyStory.fromApiJson(Map<String, dynamic> json) {
+    final reactionCounts = Map<String, dynamic>.from(json['reactions'] as Map? ?? {});
+    final totalReactions = reactionCounts.values.fold<int>(0, (sum, c) => sum + (c as int));
+
+    return FamilyStory(
+      id: json['id'] as String,
+      creatorId: json['auteurId'] as String,
+      creatorName: '${json['auteurPrenom'] ?? ''} ${json['auteurNom'] ?? ''}'.trim(),
+      creatorAvatar: json['auteurAvatar'] as String?,
+      mediaUrl: json['mediaUrl'] as String? ?? '',
+      mediaType: StoryMediaType.values.firstWhere(
+        (e) => e.name == json['mediaType'],
+        orElse: () => StoryMediaType.photo,
+      ),
+      caption: json['caption'] as String? ?? '',
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      expiresAt: json['expiresAt'] != null
+          ? DateTime.parse(json['expiresAt'] as String)
+          : DateTime.now().add(const Duration(days: 3650)),
+      viewerIds: const [],
+      privacy: StoryPrivacy.values.firstWhere(
+        (e) => e.name == json['privacy'],
+        orElse: () => StoryPrivacy.family,
+      ),
+      isViewedByCurrentUser: json['isViewedByMe'] as bool? ?? false,
+      viewCount: json['viewCount'] as int? ?? 0,
+      apiReactionsCount: totalReactions,
+      apiCommentsCount: json['commentairesCount'] as int? ?? 0,
+      tag: json['tag'] as String?,
+    );
+  }
 
   factory FamilyStory.fromJson(Map<String, dynamic> json) {
     // Validation des champs obligatoires
@@ -137,6 +184,8 @@ class FamilyStory {
     List<StoryComment>? comments,
     bool? isViewedByCurrentUser,
     int? viewCount,
+    int? apiReactionsCount,
+    int? apiCommentsCount,
   }) {
     return FamilyStory(
       id: id ?? this.id,
@@ -156,6 +205,8 @@ class FamilyStory {
       comments: comments ?? this.comments,
       isViewedByCurrentUser: isViewedByCurrentUser ?? this.isViewedByCurrentUser,
       viewCount: viewCount ?? this.viewCount,
+      apiReactionsCount: apiReactionsCount ?? this.apiReactionsCount,
+      apiCommentsCount: apiCommentsCount ?? this.apiCommentsCount,
     );
   }
 
@@ -163,6 +214,7 @@ class FamilyStory {
   bool get isViewed => isViewedByCurrentUser;
   Duration get timeRemaining => expiresAt.difference(DateTime.now());
   bool get isExpiringSoon => timeRemaining.inHours < 2;
+  bool get hasMedia => mediaUrl.isNotEmpty;
 }
 
 /// Types de médias pour les stories
@@ -171,6 +223,8 @@ enum StoryMediaType {
   video,
   boomerang,
   superzoom,
+  audio,
+  text,
 }
 
 /// Niveaux de confidentialité des stories
@@ -243,6 +297,7 @@ class StoryComment {
   final String content;
   final DateTime createdAt;
   final List<StoryComment> replies;
+  final String? parentId;
 
   const StoryComment({
     required this.id,
@@ -253,7 +308,27 @@ class StoryComment {
     required this.content,
     required this.createdAt,
     this.replies = const [],
+    this.parentId,
   });
+
+  /// Construit un commentaire (avec ses réponses imbriquées) depuis
+  /// GET/POST /api/stories/:id/comments — voir mam_buudu-api/src/routes/stories.ts.
+  factory StoryComment.fromApiJson(Map<String, dynamic> json) {
+    final user = json['user'] as Map<String, dynamic>?;
+    return StoryComment(
+      id: json['id'] as String,
+      storyId: json['storyId'] as String,
+      userId: json['userId'] as String,
+      userName: user != null ? '${user['prenom'] ?? ''} ${user['nom'] ?? ''}'.trim() : 'Utilisateur',
+      content: json['content'] as String,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      parentId: json['parentId'] as String?,
+      replies: (json['replies'] as List?)
+              ?.map((r) => StoryComment.fromApiJson(r as Map<String, dynamic>))
+              .toList() ??
+          [],
+    );
+  }
 
   factory StoryComment.fromJson(Map<String, dynamic> json) {
     return StoryComment(
@@ -310,4 +385,23 @@ class StoryReactions {
     'photo': 'photo',
     'video': 'video',
   };
+}
+
+/// Tags de story, alignés sur mam-buudu-web (STORY_TAGS / STORY_TAG_COLORS).
+class StoryTags {
+  static const List<String> values = [
+    'Souvenir', 'Événement', 'Culture', 'Succès', 'Patrimoine', 'Naissance', 'Autre',
+  ];
+
+  static const Map<String, Color> colors = {
+    'Souvenir': Color(0xFF2563EB),
+    'Événement': Color(0xFF7C3AED),
+    'Culture': Color(0xFFDB2777),
+    'Succès': Color(0xFF059669),
+    'Patrimoine': Color(0xFFD97706),
+    'Naissance': Color(0xFFE11D48),
+    'Autre': Color(0xFF6B7280),
+  };
+
+  static Color colorFor(String? tag) => colors[tag] ?? colors['Autre']!;
 }

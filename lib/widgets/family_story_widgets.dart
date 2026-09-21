@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:audioplayers/audioplayers.dart';
 import '../theme/family_connect_theme.dart';
 import '../models/family_story.dart';
 import '../services/family_story_service.dart';
@@ -106,24 +107,34 @@ class StoryCircle extends StatelessWidget {
 
   Widget _buildStoryMedia(BuildContext context) {
     if (story.mediaType == StoryMediaType.photo) {
-      return Image.file(
-        File(story.mediaUrl),
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) {
-          return Container(
-            color: Theme.of(context).colorScheme.surfaceVariant,
-            child: Icon(
-              Icons.broken_image,
-              color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.3),
-            ),
-          );
-        },
+      final errorBuilder = (BuildContext context, Object error, StackTrace? stackTrace) {
+        return Container(
+          color: Theme.of(context).colorScheme.surfaceVariant,
+          child: Icon(
+            Icons.broken_image,
+            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.3),
+          ),
+        );
+      };
+      // Les stories créées via l'API renvoient une URL Cloudinary (http/https) ;
+      // seuls d'éventuels médias non uploadés seraient encore des chemins locaux.
+      return story.mediaUrl.startsWith('http')
+          ? Image.network(story.mediaUrl, fit: BoxFit.cover, errorBuilder: errorBuilder)
+          : Image.file(File(story.mediaUrl), fit: BoxFit.cover, errorBuilder: errorBuilder);
+    } else if (!story.hasMedia) {
+      // Story texte : pas d'image/vidéo, on affiche juste l'icône de texte.
+      return Container(
+        color: Theme.of(context).colorScheme.surfaceVariant,
+        child: Icon(
+          Icons.short_text,
+          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.3),
+        ),
       );
     } else {
       return Container(
         color: Theme.of(context).colorScheme.surfaceVariant,
         child: Icon(
-          Icons.videocam,
+          story.mediaType == StoryMediaType.audio ? Icons.mic : Icons.videocam,
           color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.3),
         ),
       );
@@ -272,6 +283,9 @@ class _StoryViewerState extends State<StoryViewer>
   int _currentIndex = 0;
   bool _showReactions = false;
   bool _showComments = false;
+  final TextEditingController _commentController = TextEditingController();
+  String? _replyToId;
+  String? _replyToUserName;
 
   @override
   void initState() {
@@ -437,18 +451,31 @@ class _StoryViewerState extends State<StoryViewer>
                         backgroundColor: Theme.of(context).colorScheme.surfaceVariant,
                         child: currentStory.creatorAvatar != null
                             ? ClipOval(
-                                child: Image.file(
-                                  File(currentStory.creatorAvatar!),
-                                  fit: BoxFit.cover,
-                                  width: 40,
-                                  height: 40,
-                                  errorBuilder: (context, error, stackTrace) {
-                                    return Icon(
-                                      Icons.person,
-                                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                    );
-                                  },
-                                ),
+                                child: currentStory.creatorAvatar!.startsWith('http')
+                                    ? Image.network(
+                                        currentStory.creatorAvatar!,
+                                        fit: BoxFit.cover,
+                                        width: 40,
+                                        height: 40,
+                                        errorBuilder: (context, error, stackTrace) {
+                                          return Icon(
+                                            Icons.person,
+                                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                          );
+                                        },
+                                      )
+                                    : Image.file(
+                                        File(currentStory.creatorAvatar!),
+                                        fit: BoxFit.cover,
+                                        width: 40,
+                                        height: 40,
+                                        errorBuilder: (context, error, stackTrace) {
+                                          return Icon(
+                                            Icons.person,
+                                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                          );
+                                        },
+                                      ),
                               )
                             : Icon(
                                 Icons.person,
@@ -605,12 +632,38 @@ class _StoryViewerState extends State<StoryViewer>
 
   Widget _buildStoryContent(FamilyStory story) {
     if (story.mediaType == StoryMediaType.photo) {
-      return Image.file(
-        File(story.mediaUrl),
-        fit: BoxFit.cover,
-        width: double.infinity,
-        height: double.infinity,
+      return story.mediaUrl.startsWith('http')
+          ? Image.network(
+              story.mediaUrl,
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: double.infinity,
+            )
+          : Image.file(
+              File(story.mediaUrl),
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: double.infinity,
+            );
+    } else if (!story.hasMedia) {
+      // Story texte : pas d'image/vidéo à afficher, la légende occupe l'écran.
+      return Container(
+        color: Colors.black,
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Center(
+          child: Text(
+            story.caption,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 24,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
       );
+    } else if (story.mediaType == StoryMediaType.audio) {
+      return _AudioStoryPlayer(story: story);
     } else {
       return Container(
         color: Colors.black,
@@ -744,47 +797,45 @@ class _StoryViewerState extends State<StoryViewer>
                       itemCount: story.comments.length,
                       itemBuilder: (context, index) {
                         final comment = story.comments[index];
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                comment.userName,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 14,
-                                ),
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildCommentTile(comment),
+                            ...comment.replies.map(
+                              (reply) => Padding(
+                                padding: const EdgeInsets.only(left: 28),
+                                child: _buildCommentTile(reply, isReply: true),
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                comment.content,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                _formatTimeAgo(comment.createdAt),
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.6),
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
                         );
                       },
                     ),
             ),
-            
+
+            // Bandeau "Réponse à ..." quand on répond à un commentaire
+            if (_replyToUserName != null)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                color: Colors.white.withValues(alpha: 0.08),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Réponse à $_replyToUserName',
+                        style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 12),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: _cancelReply,
+                      child: Icon(Icons.close, size: 16, color: Colors.white.withValues(alpha: 0.8)),
+                    ),
+                  ],
+                ),
+              ),
+
             // Champ de saisie
             Container(
               padding: const EdgeInsets.all(16),
@@ -795,6 +846,7 @@ class _StoryViewerState extends State<StoryViewer>
                 children: [
                   Expanded(
                     child: TextField(
+                      controller: _commentController,
                       style: const TextStyle(color: Colors.white),
                       decoration: InputDecoration(
                         hintText: 'Ajouter un commentaire...',
@@ -828,7 +880,11 @@ class _StoryViewerState extends State<StoryViewer>
                   ),
                   const SizedBox(width: 8),
                   IconButton(
-                    onPressed: () => _toggleComments(),
+                    onPressed: () {
+                      final content = _commentController.text.trim();
+                      if (content.isEmpty) return;
+                      _addComment(story, content);
+                    },
                     icon: const Icon(
                       Icons.send,
                       color: Colors.white,
@@ -839,6 +895,64 @@ class _StoryViewerState extends State<StoryViewer>
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildCommentTile(StoryComment comment, {bool isReply = false}) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: isReply ? 0.06 : 0.1),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            comment.userName,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
+              fontSize: 14,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            comment.content,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 14,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Text(
+                _formatTimeAgo(comment.createdAt),
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.6),
+                  fontSize: 12,
+                ),
+              ),
+              if (!isReply) ...[
+                const SizedBox(width: 12),
+                GestureDetector(
+                  onTap: () => _startReply(comment.id, comment.userName),
+                  child: Text(
+                    'Répondre',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.8),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -854,6 +968,27 @@ class _StoryViewerState extends State<StoryViewer>
     setState(() {
       _showComments = !_showComments;
       _showReactions = false;
+      _replyToId = null;
+      _replyToUserName = null;
+    });
+    if (_showComments) {
+      // Les commentaires ne sont pas inclus dans la liste /api/stories,
+      // il faut les charger explicitement à l'ouverture du panneau.
+      FamilyStoryService().fetchComments(widget.stories[_currentIndex].id);
+    }
+  }
+
+  void _startReply(String commentId, String userName) {
+    setState(() {
+      _replyToId = commentId;
+      _replyToUserName = userName;
+    });
+  }
+
+  void _cancelReply() {
+    setState(() {
+      _replyToId = null;
+      _replyToUserName = null;
     });
   }
 
@@ -865,7 +1000,9 @@ class _StoryViewerState extends State<StoryViewer>
 
   void _addComment(FamilyStory story, String content) async {
     final storyService = FamilyStoryService();
-    await storyService.addComment(story.id, content);
+    await storyService.addComment(story.id, content, parentId: _replyToId);
+    _commentController.clear();
+    _cancelReply();
   }
 
   void _shareStory(FamilyStory story) {
@@ -910,6 +1047,113 @@ class _StoryViewerState extends State<StoryViewer>
     _pageController.dispose();
     _progressController.dispose();
     _fadeController.dispose();
+    _commentController.dispose();
     super.dispose();
+  }
+}
+
+/// Lecteur pour les stories "message vocal" (mediaType audio),
+/// consommées via l'endpoint /api/uploads/story-audio.
+class _AudioStoryPlayer extends StatefulWidget {
+  final FamilyStory story;
+
+  const _AudioStoryPlayer({required this.story});
+
+  @override
+  State<_AudioStoryPlayer> createState() => _AudioStoryPlayerState();
+}
+
+class _AudioStoryPlayerState extends State<_AudioStoryPlayer> {
+  final AudioPlayer _player = AudioPlayer();
+  bool _isPlaying = false;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _player.onDurationChanged.listen((d) {
+      if (mounted) setState(() => _duration = d);
+    });
+    _player.onPositionChanged.listen((p) {
+      if (mounted) setState(() => _position = p);
+    });
+    _player.onPlayerComplete.listen((_) {
+      if (mounted) setState(() => _isPlaying = false);
+    });
+    _play();
+  }
+
+  Future<void> _play() async {
+    await _player.play(UrlSource(widget.story.mediaUrl));
+    if (mounted) setState(() => _isPlaying = true);
+  }
+
+  Future<void> _toggle() async {
+    if (_isPlaying) {
+      await _player.pause();
+      if (mounted) setState(() => _isPlaying = false);
+    } else {
+      await _player.resume();
+      if (mounted) setState(() => _isPlaying = true);
+    }
+  }
+
+  String _format(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = _duration.inMilliseconds == 0
+        ? 0.0
+        : (_position.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0);
+
+    return Container(
+      color: Colors.black,
+      padding: const EdgeInsets.symmetric(horizontal: 32),
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            GestureDetector(
+              onTap: _toggle,
+              child: Container(
+                width: 84,
+                height: 84,
+                decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                child: Icon(
+                  _isPlaying ? Icons.pause : Icons.play_arrow,
+                  color: Colors.black,
+                  size: 40,
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: 200,
+              child: LinearProgressIndicator(
+                value: progress,
+                backgroundColor: Colors.white.withValues(alpha: 0.2),
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${_format(_position)} / ${_format(_duration)}',
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

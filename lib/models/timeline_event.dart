@@ -71,7 +71,11 @@ class TimelineEvent {
   // Personnalisation
   final Color? color; // Couleur personnalisée
   final String? icon; // Icône personnalisée
-  
+
+  // Généré automatiquement depuis l'arbre (naissance/décès/mariage) plutôt que
+  // créé manuellement via /api/timeline — non modifiable/supprimable.
+  final bool isAuto;
+
   const TimelineEvent({
     required this.id,
     required this.title,
@@ -99,6 +103,7 @@ class TimelineEvent {
     this.category,
     this.color,
     this.icon,
+    this.isAuto = false,
   });
 
   /// Créer un événement depuis JSON

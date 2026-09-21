@@ -63,6 +63,9 @@ class _TimelineEventCardState extends State<TimelineEventCard>
 
   @override
   Widget build(BuildContext context) {
+    final eventColor = widget.event.color ?? widget.event.defaultColor;
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+
     return AnimatedBuilder(
       animation: _slideAnimation,
       builder: (context, child) {
@@ -70,36 +73,29 @@ class _TimelineEventCardState extends State<TimelineEventCard>
           offset: Offset(0, 30 * (1 - _slideAnimation.value)),
           child: Transform.scale(
             scale: _scaleAnimation.value,
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surface,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.1),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Header avec icône et date
-                  _buildHeader(),
-                  
-                  // Média si présent
-                  if (widget.event.mediaUrls.isNotEmpty)
-                    _buildMediaSection(),
-                  
-                  // Contenu principal
-                  _buildContent(),
-                  
-                  // Actions sociales
-                  if (widget.showActions)
-                    _buildSocialActions(),
-                ],
+            child: GestureDetector(
+              onTap: widget.onTap,
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceVariant,
+                  borderRadius: FamilyConnectTheme.radiusXl,
+                  boxShadow: FamilyConnectTheme.shadowSm,
+                  border: Border(left: BorderSide(color: eventColor, width: 4)),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildHeader(eventColor, onSurface),
+
+                    if (widget.event.mediaUrls.isNotEmpty) _buildMediaSection(),
+
+                    _buildContent(eventColor, onSurface),
+
+                    if (widget.showActions) _buildSocialActions(onSurface),
+                  ],
+                ),
               ),
             ),
           ),
@@ -108,128 +104,80 @@ class _TimelineEventCardState extends State<TimelineEventCard>
     );
   }
 
-  Widget _buildHeader() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: widget.event.color?.withValues(alpha: 0.1) ?? 
-               widget.event.defaultColor.withValues(alpha: 0.1),
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(16),
-          topRight: Radius.circular(16),
-        ),
-      ),
+  Widget _buildHeader(Color eventColor, Color onSurface) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Icône de l'événement
           Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: widget.event.color ?? widget.event.defaultColor,
-              shape: BoxShape.circle,
-            ),
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(color: eventColor, shape: BoxShape.circle),
             child: Icon(
               _getIconData(widget.event.icon ?? widget.event.defaultIcon),
               color: Colors.white,
-              size: 20,
+              size: 18,
             ),
           ),
-          
           const SizedBox(width: 12),
-          
-          // Informations
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.event.title,
-                  style: FamilyConnectTheme.h4.copyWith(
-                    color: Theme.of(context).colorScheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.calendar_today,
-                      size: 14,
-                      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      _formatDate(widget.event.eventDate),
-                      style: FamilyConnectTheme.bodySmall.copyWith(
-                        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-                      ),
-                    ),
-                    if (widget.event.location != null) ...[
-                      const SizedBox(width: 12),
-                      Icon(
-                        Icons.location_on,
-                        size: 14,
-                        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        widget.event.location!,
-                        style: FamilyConnectTheme.bodySmall.copyWith(
-                          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
+            child: Text(
+              widget.event.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: FamilyConnectTheme.bodyLarge.copyWith(
+                color: onSurface,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
-          
-          // Badge d'importance
-          _buildImportanceBadge(),
         ],
       ),
     );
   }
 
-  Widget _buildImportanceBadge() {
-    Color badgeColor;
-    String badgeText;
-    
-    switch (widget.event.importance) {
-      case TimelineEventImportance.low:
-        badgeColor = Colors.grey;
-        badgeText = 'Faible';
-        break;
-      case TimelineEventImportance.medium:
-        badgeColor = Colors.blue;
-        badgeText = 'Moyenne';
-        break;
-      case TimelineEventImportance.high:
-        badgeColor = Colors.orange;
-        badgeText = 'Haute';
-        break;
-      case TimelineEventImportance.critical:
-        badgeColor = Colors.red;
-        badgeText = 'Critique';
-        break;
-    }
-    
+  /// Pastille compacte réutilisée pour date / personne / importance —
+  /// dans un `Wrap` pour ne jamais déborder, quelle que soit la longueur du texte.
+  Widget _metaChip(BuildContext context, IconData icon, String label, Color color, {bool filled = false}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      constraints: const BoxConstraints(maxWidth: 220),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
-        color: badgeColor.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
+        color: filled ? color.withValues(alpha: 0.14) : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.05),
+        borderRadius: FamilyConnectTheme.radiusFull,
       ),
-      child: Text(
-        badgeText,
-        style: FamilyConnectTheme.bodySmall.copyWith(
-          color: badgeColor,
-          fontWeight: FontWeight.w600,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: filled ? color : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.55)),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: FamilyConnectTheme.caption.copyWith(
+                color: filled ? color : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.65),
+                fontWeight: filled ? FontWeight.w600 : FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
       ),
     );
+  }
+
+  ({Color color, String label}) _importanceStyle() {
+    switch (widget.event.importance) {
+      case TimelineEventImportance.low:
+        return (color: Colors.grey, label: 'Faible');
+      case TimelineEventImportance.medium:
+        return (color: FamilyConnectTheme.secondaryColor, label: 'Moyenne');
+      case TimelineEventImportance.high:
+        return (color: FamilyConnectTheme.warningColor, label: 'Haute');
+      case TimelineEventImportance.critical:
+        return (color: FamilyConnectTheme.errorColor, label: 'Critique');
+    }
   }
 
   Widget _buildMediaSection() {
@@ -291,23 +239,40 @@ class _TimelineEventCardState extends State<TimelineEventCard>
     }
   }
 
-  Widget _buildContent() {
+  Widget _buildContent(Color eventColor, Color onSurface) {
+    final importance = _importanceStyle();
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Date / personne concernée / importance — en Wrap pour ne jamais déborder
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _metaChip(context, Icons.calendar_today, _formatDate(widget.event.eventDate), eventColor),
+              if (widget.event.location != null)
+                _metaChip(context, Icons.person, widget.event.location!, eventColor),
+              if (widget.event.importance != TimelineEventImportance.medium)
+                _metaChip(context, Icons.priority_high, importance.label, importance.color, filled: true),
+            ],
+          ),
+
+          const SizedBox(height: 10),
+
           // Description
           if (widget.event.description.isNotEmpty)
             Text(
               widget.event.description,
               style: FamilyConnectTheme.bodyMedium.copyWith(
-                color: Theme.of(context).colorScheme.onSurface,
+                color: onSurface.withValues(alpha: 0.85),
+                height: 1.4,
               ),
             ),
-          
+
           const SizedBox(height: 12),
-          
+
           // Tags
           if (widget.event.tags.isNotEmpty)
             Wrap(
@@ -357,103 +322,112 @@ class _TimelineEventCardState extends State<TimelineEventCard>
     );
   }
 
-  Widget _buildSocialActions() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(
-            color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.2),
-          ),
-        ),
-      ),
+  Widget _buildSocialActions(Color onSurface) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
       child: Row(
         children: [
-          // Réactions
           GestureDetector(
             onTap: () => _showReactionsSheet(),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceVariant,
-                borderRadius: BorderRadius.circular(20),
+                color: widget.event.reactions.isNotEmpty
+                    ? FamilyConnectTheme.accentColor.withValues(alpha: 0.12)
+                    : onSurface.withValues(alpha: 0.05),
+                borderRadius: FamilyConnectTheme.radiusFull,
               ),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   if (widget.event.reactions.isNotEmpty) ...[
-                    Text(
-                      _getTopReactionEmojis(),
-                      style: const TextStyle(fontSize: 16),
-                    ),
+                    Text(_getTopReactionEmojis(), style: const TextStyle(fontSize: 14)),
                     const SizedBox(width: 4),
-                  ],
+                  ] else
+                    Icon(Icons.favorite_rounded, size: 15, color: onSurface.withValues(alpha: 0.5)),
+                  const SizedBox(width: 4),
                   Text(
                     widget.event.reactions.length.toString(),
-                    style: FamilyConnectTheme.bodySmall.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    style: FamilyConnectTheme.caption.copyWith(
+                      color: widget.event.reactions.isNotEmpty
+                          ? FamilyConnectTheme.accentColor
+                          : onSurface.withValues(alpha: 0.55),
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          
-          const SizedBox(width: 12),
-          
-          // Commentaires
+
+          const SizedBox(width: 8),
+
           GestureDetector(
             onTap: () => widget.onComment?.call(widget.event.id),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceVariant,
-                borderRadius: BorderRadius.circular(20),
+                color: widget.event.comments.isNotEmpty
+                    ? FamilyConnectTheme.secondaryColor.withValues(alpha: 0.12)
+                    : onSurface.withValues(alpha: 0.05),
+                borderRadius: FamilyConnectTheme.radiusFull,
               ),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    Icons.chat_bubble_outline,
-                    size: 16,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    Icons.chat_bubble_rounded,
+                    size: 15,
+                    color: widget.event.comments.isNotEmpty
+                        ? FamilyConnectTheme.secondaryColor
+                        : onSurface.withValues(alpha: 0.5),
                   ),
                   const SizedBox(width: 4),
                   Text(
                     widget.event.comments.length.toString(),
-                    style: FamilyConnectTheme.bodySmall.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    style: FamilyConnectTheme.caption.copyWith(
+                      color: widget.event.comments.isNotEmpty
+                          ? FamilyConnectTheme.secondaryColor
+                          : onSurface.withValues(alpha: 0.55),
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          
+
           const Spacer(),
-          
-          // Vues
-          Row(
-            children: [
-              Icon(
-                Icons.visibility,
-                size: 16,
-                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                widget.event.viewCount.toString(),
-                style: FamilyConnectTheme.bodySmall.copyWith(
-                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: onSurface.withValues(alpha: 0.05),
+              borderRadius: FamilyConnectTheme.radiusFull,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.visibility_outlined, size: 15, color: onSurface.withValues(alpha: 0.5)),
+                const SizedBox(width: 4),
+                Text(
+                  widget.event.viewCount.toString(),
+                  style: FamilyConnectTheme.caption.copyWith(
+                    color: onSurface.withValues(alpha: 0.55),
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-          
+
           if (widget.onEdit != null || widget.onDelete != null) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: 4),
             PopupMenuButton<String>(
               icon: Icon(
                 Icons.more_vert,
-                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+                size: 20,
+                color: onSurface.withValues(alpha: 0.5),
               ),
               itemBuilder: (context) => [
                 if (widget.onEdit != null)
