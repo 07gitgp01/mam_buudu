@@ -7,7 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../models/family_reward.dart';
-import '../models/family_game.dart';
+import '../models/family_game.dart' hide RewardType;
 
 /// Service pour gérer le système de récompenses familiales
 class FamilyRewardService {
@@ -724,6 +724,14 @@ class FamilyRewardService {
             
           case RewardCondition.timeline_events:
             // TODO: Implémenter avec les stats de timeline
+            break;
+
+          case RewardCondition.login_days:
+          case RewardCondition.achievements_count:
+          case RewardCondition.special_event:
+          case RewardCondition.referral:
+          case RewardCondition.level_reached:
+            // TODO: conditions pas encore implémentées
             break;
         }
       }
