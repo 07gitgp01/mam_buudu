@@ -4,6 +4,7 @@ import '../../services/api_service.dart';
 import '../../services/auth_local_service.dart';
 import '../../services/sync_service.dart';
 import '../../services/biometric_service.dart';
+import '../../services/google_auth_service.dart';
 import '../../widgets/phone_picker_field.dart';
 import 'qr_scan_screen.dart';
 
@@ -171,6 +172,11 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     if (mounted) setState(() => _isLoading = false);
     if (error != null) { _showErr(error); return; }
 
+    await _finaliserConnexion(serverOk: serverOk);
+  }
+
+  /// Étapes communes après une connexion réussie (mot de passe ou Google).
+  Future<void> _finaliserConnexion({required bool serverOk}) async {
     // Viewonly → pas de pull, pas de biométrie
     final viewonly = await ApiService.isViewonly();
     if (serverOk && !viewonly) {
@@ -198,6 +204,165 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
     if (!viewonly) await _offerBiometric();
     if (mounted) Navigator.pushReplacementNamed(context, '/home');
+  }
+
+  // ── Connexion avec Google ─────────────────────────────────────────────────
+
+  Future<void> _connexionGoogle({String? familleCode}) async {
+    setState(() => _isLoading = true);
+    String? idToken;
+    try {
+      idToken = await GoogleAuthService.obtenirIdToken();
+    } catch (e) {
+      if (mounted) setState(() => _isLoading = false);
+      _showErr('Connexion avec Google impossible : $e');
+      return;
+    }
+    if (idToken == null) {
+      // Annulé par l'utilisateur
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
+    await _envoyerJetonGoogle(idToken, familleCode: familleCode);
+  }
+
+  Future<void> _envoyerJetonGoogle(String idToken, {String? familleCode}) async {
+    if (mounted) setState(() => _isLoading = true);
+    final res = await ApiService.loginWithGoogle(idToken: idToken, familleCode: familleCode);
+    if (mounted) setState(() => _isLoading = false);
+    if (!mounted) return;
+
+    if (res.ok) {
+      await _finaliserConnexion(serverOk: true);
+      return;
+    }
+    if (res.familles.isNotEmpty) {
+      final code = await _choisirFamille(res.familles);
+      if (code != null) await _envoyerJetonGoogle(idToken, familleCode: code);
+      return;
+    }
+    if (res.noAccount) {
+      await _proposerCreationGoogle(idToken, res);
+      return;
+    }
+    _showErr(res.error ?? 'Connexion avec Google impossible');
+  }
+
+  Future<String?> _choisirFamille(List<GoogleFamille> familles) {
+    return showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text('Vous êtes membre de plusieurs familles. Laquelle ouvrir ?'),
+            ),
+            for (final f in familles)
+              ListTile(
+                leading: const Icon(Icons.family_restroom),
+                title: Text(f.nom),
+                subtitle: Text(f.codeUnique),
+                onTap: () => Navigator.pop(ctx, f.codeUnique),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _proposerCreationGoogle(String idToken, GoogleLoginResult res) async {
+    final nomFamilleCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final creer = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Aucun compte trouvé'),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Aucun compte Mam Buudu n\'est lié à ${res.email ?? 'ce compte Google'}.\n\n'
+                'Si un proche gère déjà votre famille, demandez-lui de vous ajouter avec cette adresse. '
+                'Sinon, créez votre espace familial :',
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: nomFamilleCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Nom de la famille *',
+                  hintText: 'Ex : Famille Diallo',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (v) => (v == null || v.trim().isEmpty) ? 'Nom requis' : null,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          ElevatedButton(
+            onPressed: () {
+              if (formKey.currentState!.validate()) Navigator.pop(ctx, true);
+            },
+            child: const Text('Créer mon espace'),
+          ),
+        ],
+      ),
+    );
+    final nomFamille = nomFamilleCtrl.text.trim();
+    nomFamilleCtrl.dispose();
+    if (creer != true || !mounted) return;
+
+    setState(() => _isLoading = true);
+    final err = await ApiService.registerWithGoogle(
+      idToken: idToken,
+      nomFamille: nomFamille,
+      prenom: res.prenom,
+      nom: res.nom,
+    );
+    if (mounted) setState(() => _isLoading = false);
+    if (err != null) { _showErr(err); return; }
+    await _finaliserConnexion(serverOk: true);
+  }
+
+  Widget _googleButton({String? familleCode}) {
+    if (!GoogleAuthService.isConfigured) return const SizedBox.shrink();
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        onPressed: _isLoading ? null : () => _connexionGoogle(familleCode: familleCode),
+        icon: const Text('G',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Color(0xFF4285F4))),
+        label: const Text('Continuer avec Google'),
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        ),
+      ),
+    );
+  }
+
+  Widget _separateurOu() {
+    if (!GoogleAuthService.isConfigured) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Row(children: [
+        const Expanded(child: Divider()),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Text('ou', style: TextStyle(color: Colors.grey.shade600)),
+        ),
+        const Expanded(child: Divider()),
+      ]),
+    );
   }
 
   Future<void> _offerBiometric() async {
@@ -293,6 +458,11 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (GoogleAuthService.isConfigured) ...[
+              const SizedBox(height: 8),
+              _googleButton(),
+              _separateurOu(),
+            ],
             const SizedBox(height: 8),
             Text('Votre famille',
                 style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
@@ -632,20 +802,26 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   }
 
   Widget _submitButton() {
-    return Padding(
-      padding: const EdgeInsets.only(top: 24),
-      child: SizedBox(
-        width: double.infinity,
-        child: ElevatedButton(
-          onPressed: _isLoading ? null : _submit,
-          style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
-          child: _isLoading
-              ? const SizedBox(
-                  height: 20, width: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : const Text('Se connecter'),
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 24),
+          child: SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: _isLoading ? null : _submit,
+              style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+              child: _isLoading
+                  ? const SizedBox(
+                      height: 20, width: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Text('Se connecter'),
+            ),
+          ),
         ),
-      ),
+        _separateurOu(),
+        _googleButton(familleCode: _familleCodeCtrl.text.trim().toUpperCase()),
+      ],
     );
   }
 
