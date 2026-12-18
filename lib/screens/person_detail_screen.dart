@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import '../models/personne.dart';
 import '../models/union.dart';
@@ -8,9 +7,10 @@ import '../database/filiation_repository.dart';
 import 'person_form_screen.dart';
 import 'union_form_screen.dart';
 import 'ajout_enfant_screen.dart';
-import '../services/sync_service.dart';
+import '../services/arbre_service.dart';
 import '../services/api_service.dart';
 import 'person_album_screen.dart';
+import '../utils/photo.dart';
 
 class PersonDetailScreen extends StatefulWidget {
   final String personneId;
@@ -224,10 +224,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           CircleAvatar(
             radius: 60,
             backgroundColor: Colors.grey[300],
-            backgroundImage: _personne!.photoPath != null
-                ? FileImage(File(_personne!.photoPath!)) as ImageProvider
-                : null,
-            child: _personne!.photoPath == null
+            backgroundImage: photoProvider(_personne!.photoPath),
+            child: photoProvider(_personne!.photoPath) == null
                 ? Icon(
                     Icons.person,
                     size: 60,
@@ -532,10 +530,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       leading: CircleAvatar(
         radius: 20,
         backgroundColor: Colors.grey[300],
-        backgroundImage: enfant.photoPath != null
-            ? FileImage(File(enfant.photoPath!)) as ImageProvider
-            : null,
-        child: enfant.photoPath == null
+        backgroundImage: photoProvider(enfant.photoPath),
+        child: photoProvider(enfant.photoPath) == null
             ? Icon(
                 Icons.person,
                 size: 20,
@@ -731,8 +727,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     if (confirmed == true) {
       final id = _personne!.id;
       try {
-        await _personneRepo.delete(id);
-        SyncService().deletePersonne(id).ignore();
+        await ArbreService().supprimerPersonne(id);
         if (mounted) {
           Navigator.pop(context, true);
         }

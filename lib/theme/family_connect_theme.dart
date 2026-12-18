@@ -1,22 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Design System Family Connect - Inspiré d'Instagram et TikTok
-/// Gradients modernes, typographie Poppins, micro-interactions
+/// Design System MamBuudu, aligné sur le thème « Forêt » du web
+/// (refonte V_2 : vert forêt, fond vert très clair, typographie Poppins).
 class FamilyConnectTheme {
   // ============================================
   // PALETTE DE GRADIENTS MODERNES
   // ============================================
   
-  // Gradients primaires - Bleu-Violet vers Rose-Orangé
+  // Gradient primaire - vert forêt (barre latérale et boutons du web)
   static const LinearGradient primaryGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [
-      Color(0xFF6366F1), // Indigo
-      Color(0xFF8B5CF6), // Violet
-      Color(0xFFEC4899), // Pink
-      Color(0xFFF97316), // Orange
+      Color(0xFF0F2A1E), // Forêt nuit (barre latérale du web)
+      Color(0xFF166534), // Vert foncé
+      Color(0xFF15803D), // Vert forêt (primaire)
     ],
   );
   
@@ -24,8 +23,8 @@ class FamilyConnectTheme {
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
     colors: [
-      Color(0xFF3B82F6), // Blue
-      Color(0xFF06B6D4), // Cyan
+      Color(0xFF15803D), // Vert forêt
+      Color(0xFF81C784), // Vert clair
     ],
   );
   
@@ -42,12 +41,17 @@ class FamilyConnectTheme {
   // SYSTÈME DE COULEURS
   // ============================================
   
-  static const Color surfaceLight = Color(0xFFFAFAFA);
+  static const Color surfaceLight = Color(0xFFF0FDF4); // --bg-app (forêt)
   static const Color surfaceDark = Color(0xFF0F0F0F);
   static const Color cardLight = Color(0xFFFFFFFF);
   static const Color cardDark = Color(0xFF1A1A1A);
-  static const Color primaryColor = Color(0xFF6366F1);
-  static const Color secondaryColor = Color(0xFF3B82F6);
+  static const Color primaryColor = Color(0xFF15803D);   // --primary
+  static const Color primaryDark = Color(0xFF166534);    // --primary-dark
+  static const Color primaryLight = Color(0xFF81C784);   // --primary-light
+  static const Color primaryBg = Color(0xFFF0FDF4);      // --primary-bg
+  static const Color primaryBorder = Color(0xFFDCFCE7);  // --primary-border
+  static const Color forestNight = Color(0xFF0F2A1E);    // --sidebar-dark
+  static const Color secondaryColor = Color(0xFF166534);
   static const Color accentColor = Color(0xFFF59E0B);
   static const Color successColor = Color(0xFF10B981);
   static const Color warningColor = Color(0xFFF59E0B);
