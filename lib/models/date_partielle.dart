@@ -98,43 +98,40 @@ class DatePartielle {
       }
     }
     
-    // Format standard "YYYY-MM-DD" ou "YYYY-MM" ou "YYYY"
-    final parts = date.split('-');
-    
-    switch (parts.length) {
-      case 1:
-        // Format "YYYY"
-        final annee = int.tryParse(parts[0]);
-        if (annee == null) {
-          throw ArgumentError('Format de date non reconnu: $date');
-        }
-        return DatePartielle(annee: annee);
-      case 2:
-        // Format "YYYY-MM"
-        final annee = int.tryParse(parts[0]);
-        final mois = int.tryParse(parts[1]);
-        if (annee == null || mois == null) {
-          throw ArgumentError('Format de date non reconnu: $date');
-        }
-        return DatePartielle(
-          annee: annee,
-          mois: mois,
-        );
-      case 3:
-        // Format "YYYY-MM-DD"
-        final annee = int.tryParse(parts[0]);
-        final mois = int.tryParse(parts[1]);
-        final jour = int.tryParse(parts[2]);
-        if (annee == null || mois == null || jour == null) {
-          throw ArgumentError('Format de date non reconnu: $date');
-        }
-        return DatePartielle(
-          annee: annee,
-          mois: mois,
-          jour: jour,
-        );
-      default:
+    // Format "J/M/AAAA" ou "M/AAAA" (repli d'affichage des anciennes versions)
+    if (date.contains('/')) {
+      final parts = date.split('/').map((e) => int.tryParse(e.trim())).toList();
+      if (parts.any((e) => e == null) || parts.length < 2 || parts.length > 3) {
         throw ArgumentError('Format de date non reconnu: $date');
+      }
+      return parts.length == 3
+          ? DatePartielle(annee: parts[2]!, mois: parts[1], jour: parts[0])
+          : DatePartielle(annee: parts[1]!, mois: parts[0]);
+    }
+
+    // Format standard "YYYY-MM-DD", "YYYY-MM" ou "YYYY" (format de l'API et du web).
+    // On tolère un horodatage ISO ("YYYY-MM-DDTHH:mm...") et les anciens
+    // "00" de toStorage() qui signifiaient « inconnu ».
+    final parts = date.trim().split('T').first.split('-');
+    if (parts.isEmpty || parts.length > 3) {
+      throw ArgumentError('Format de date non reconnu: $date');
+    }
+    final nums = parts.map(int.tryParse).toList();
+    if (nums.any((e) => e == null)) {
+      throw ArgumentError('Format de date non reconnu: $date');
+    }
+    final mois = nums.length > 1 && nums[1]! > 0 ? nums[1] : null;
+    final jour = mois != null && nums.length > 2 && nums[2]! > 0 ? nums[2] : null;
+    return DatePartielle(annee: nums[0]!, mois: mois, jour: jour);
+  }
+
+  /// Parse sans lever d'exception : renvoie null si la chaîne est vide ou illisible.
+  static DatePartielle? tryParse(String? date) {
+    if (date == null || date.trim().isEmpty) return null;
+    try {
+      return DatePartielle.fromString(date);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -194,10 +191,13 @@ class DatePartielle {
     }
   }
 
+  /// Format d'échange avec l'API et le web : "YYYY", "YYYY-MM" ou "YYYY-MM-DD".
   String toStorage() {
-    final moisStr = mois?.toString().padLeft(2, '0') ?? '00';
-    final jourStr = jour?.toString().padLeft(2, '0') ?? '00';
-    return '$annee-$moisStr-$jourStr';
+    final a = annee.toString().padLeft(4, '0');
+    if (mois == null) return a;
+    final m = mois!.toString().padLeft(2, '0');
+    if (jour == null) return '$a-$m';
+    return '$a-$m-${jour!.toString().padLeft(2, '0')}';
   }
 
   int compareTo(DatePartielle autre) {

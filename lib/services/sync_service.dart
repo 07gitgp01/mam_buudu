@@ -151,13 +151,14 @@ class SyncService {
       'nomUsage': p.nomUsage,
       'prenoms': p.prenoms,
       'sexe': p.sexe,
-      'dateNaissance': p.dateNaissance?.toString(),
+      'dateNaissance': p.dateNaissance?.toStorage(),
       'lieuNaissance': p.lieuNaissance,
-      'dateDeces': p.dateDeces?.toString(),
+      'dateDeces': p.dateDeces?.toStorage(),
       'lieuDeces': p.lieuDeces,
       'biographie': p.biographie,
       'notes': p.notes,
-      'photoUrl': null,
+      // photoUrl volontairement absent : l'API ne touche pas à un champ
+      // non envoyé, ce qui préserve la photo ajoutée depuis le web.
     },
   };
 
