@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../database/database_helper.dart';
+import 'google_auth_service.dart';
 
 /// Résultat d'une recherche de famille
 class FamilleInfo {
@@ -14,9 +15,43 @@ class FamilleInfo {
       FamilleInfo(id: j['id'] as String, nom: j['nom'] as String, lieu: j['lieu'] as String?);
 }
 
+/// Famille proposée quand un compte Google appartient à plusieurs familles.
+class GoogleFamille {
+  final String nom;
+  final String codeUnique;
+  const GoogleFamille({required this.nom, required this.codeUnique});
+}
+
+/// Résultat de [ApiService.loginWithGoogle] :
+/// - [ok] : session ouverte ;
+/// - [familles] non vide : choisir la famille puis rappeler avec son code ;
+/// - [noAccount] : aucun compte pour cet e-mail (proposer de créer un espace) ;
+/// - [error] : message à afficher.
+class GoogleLoginResult {
+  final String? error;
+  final List<GoogleFamille> familles;
+  final bool noAccount;
+  final String? email;
+  final String? prenom;
+  final String? nom;
+
+  const GoogleLoginResult({
+    this.error,
+    this.familles = const [],
+    this.noAccount = false,
+    this.email,
+    this.prenom,
+    this.nom,
+  });
+
+  bool get ok => error == null && familles.isEmpty && !noAccount;
+}
+
 class ApiService {
   static const String _baseUrl = 'https://mam-buudu-api.onrender.com';
   static const Duration _timeout = Duration(seconds: 15);
+
+  static String get baseUrl => _baseUrl;
 
   // ── Token JWT ────────────────────────────────────────────────────────────────
 
@@ -50,6 +85,7 @@ class ApiService {
   }
 
   static Future<void> clearToken() async {
+    await GoogleAuthService.deconnecter();
     await DatabaseHelper.instance.clearFamilyData();
     final prefs = await SharedPreferences.getInstance();
     for (final key in [
@@ -200,6 +236,91 @@ class ApiService {
       return body['error'] as String? ?? 'Identifiant ou mot de passe incorrect';
     } on http.ClientException {
       return 'Impossible de joindre le serveur. Vérifie ta connexion WiFi.';
+    } catch (e) {
+      return 'Erreur réseau : $e';
+    }
+  }
+
+  // ── Connexion avec Google ───────────────────────────────────────────────────
+
+  /// Envoie l'ID token Google à l'API. Voir [GoogleLoginResult].
+  static Future<GoogleLoginResult> loginWithGoogle({
+    required String idToken,
+    String? familleCode,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$_baseUrl/api/auth/google'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'credential': idToken,
+              if (familleCode != null && familleCode.isNotEmpty) 'familleCode': familleCode,
+            }),
+          )
+          .timeout(_timeout);
+
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+
+      if (response.statusCode == 200 && body['needsFamilleChoice'] == true) {
+        final familles = (body['familles'] as List)
+            .map((f) => GoogleFamille(
+                  nom: (f as Map)['nom'] as String? ?? '',
+                  codeUnique: f['codeUnique'] as String? ?? '',
+                ))
+            .toList();
+        return GoogleLoginResult(familles: familles);
+      }
+      if (response.statusCode == 200) {
+        await _saveSession(body);
+        return const GoogleLoginResult();
+      }
+      if (response.statusCode == 404 && body['code'] == 'GOOGLE_NO_ACCOUNT') {
+        final g = (body['google'] as Map?) ?? const {};
+        return GoogleLoginResult(
+          noAccount: true,
+          email: g['email'] as String?,
+          prenom: g['prenom'] as String?,
+          nom: g['nom'] as String?,
+        );
+      }
+      return GoogleLoginResult(error: body['error'] as String? ?? 'Connexion avec Google impossible');
+    } on http.ClientException {
+      return const GoogleLoginResult(error: 'Impossible de joindre le serveur. Vérifie ta connexion.');
+    } catch (e) {
+      return GoogleLoginResult(error: 'Erreur réseau : $e');
+    }
+  }
+
+  /// Crée un compte + espace familial à partir d'un compte Google.
+  /// Renvoie `null` si tout s'est bien passé, sinon le message d'erreur.
+  static Future<String?> registerWithGoogle({
+    required String idToken,
+    required String nomFamille,
+    String? prenom,
+    String? nom,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$_baseUrl/api/auth/google/register'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'credential': idToken,
+              'nomFamille': nomFamille,
+              if (prenom != null && prenom.isNotEmpty) 'prenom': prenom,
+              if (nom != null && nom.isNotEmpty) 'nom': nom,
+            }),
+          )
+          .timeout(_timeout);
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode == 201) {
+        await _saveSession(body);
+        return null;
+      }
+      return body['error'] as String? ?? 'Erreur inconnue';
+    } on http.ClientException {
+      return 'Impossible de joindre le serveur. Vérifie ta connexion.';
     } catch (e) {
       return 'Erreur réseau : $e';
     }

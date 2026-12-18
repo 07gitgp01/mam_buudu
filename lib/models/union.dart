@@ -39,13 +39,9 @@ class Union {
     return Union(
       id: map['id'] as String,
       type: map['type'] as String?,
-      dateDebut: map['date_debut'] != null
-          ? DatePartielle.fromString(map['date_debut'] as String)
-          : null,
+      dateDebut: DatePartielle.tryParse(map['date_debut'] as String?),
       lieuDebut: map['lieu_debut'] as String?,
-      dateFin: map['date_fin'] != null
-          ? DatePartielle.fromString(map['date_fin'] as String)
-          : null,
+      dateFin: DatePartielle.tryParse(map['date_fin'] as String?),
       lieuFin: map['lieu_fin'] as String?,
       notes: map['notes'] as String?,
       parentIds: parentIds,

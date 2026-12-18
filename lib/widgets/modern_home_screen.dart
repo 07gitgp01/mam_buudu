@@ -12,6 +12,7 @@ import '../widgets/gamification_widgets.dart';
 import '../services/gamification_service.dart';
 import '../models/gamification.dart';
 import '../screens/tree_screen.dart';
+import '../utils/photo.dart';
 
 /// Écran d'accueil moderne avec switch liste/card
 class ModernHomeScreen extends StatefulWidget {
@@ -538,7 +539,8 @@ class _ModernHomeScreenState extends State<ModernHomeScreen>
   }
 
   Widget _buildPersonAvatar(Personne personne, {double size = 50}) {
-    final hasPhoto = personne.photoPath != null && personne.photoPath!.isNotEmpty;
+    final photo = photoProvider(personne.photoPath);
+    final hasPhoto = photo != null;
     return Container(
       width: size,
       height: size,
@@ -550,8 +552,8 @@ class _ModernHomeScreenState extends State<ModernHomeScreen>
       child: ClipRRect(
         borderRadius: FamilyConnectTheme.radiusFull,
         child: hasPhoto
-            ? Image.file(
-                File(personne.photoPath!),
+            ? Image(
+                image: photo,
                 width: size,
                 height: size,
                 fit: BoxFit.cover,

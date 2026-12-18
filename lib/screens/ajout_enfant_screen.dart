@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/personne.dart';
 import '../database/personne_repository.dart';
-import '../database/filiation_repository.dart';
+import '../services/arbre_service.dart';
 import '../widgets/multi_select_chip.dart';
 import '../services/notification_service.dart';
 import 'person_form_screen.dart';
@@ -22,7 +22,6 @@ class AjoutEnfantScreen extends StatefulWidget {
 
 class _AjoutEnfantScreenState extends State<AjoutEnfantScreen> {
   final PersonneRepository _personneRepo = PersonneRepository();
-  final FiliationRepository _filiationRepo = FiliationRepository();
 
   List<Personne> _personnesExistantes = [];
   List<Personne> _selectedPersonne = [];
@@ -216,12 +215,8 @@ class _AjoutEnfantScreenState extends State<AjoutEnfantScreen> {
       }
       
       // Ajouter la filiation
-      await _filiationRepo.ajouterEnfantAUnion(
-        enfantId,
-        widget.unionId,
-        typeLien: 'biologique',
-        ordre: 0, // Pourrait être amélioré avec un ordre automatique
-      );
+      // En ligne d'abord : le lien part au serveur, puis le cache est mis à jour.
+      await ArbreService().ajouterEnfant(widget.unionId, enfantId);
       
       NotificationService.showSuccess('Enfant ajouté avec succès !');
       
