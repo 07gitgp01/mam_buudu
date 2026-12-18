@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../services/api_service.dart';
 import '../../services/auth_local_service.dart';
-import '../../services/sync_service.dart';
+import '../../services/arbre_service.dart';
 import '../../services/biometric_service.dart';
 import '../../services/google_auth_service.dart';
 import '../../widgets/phone_picker_field.dart';
@@ -177,16 +177,20 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
   /// Étapes communes après une connexion réussie (mot de passe ou Google).
   Future<void> _finaliserConnexion({required bool serverOk}) async {
-    // Viewonly → pas de pull, pas de biométrie
+    // L'arbre est chargé pour tous (lecture seule compris) ; pas de biométrie en lecture seule
     final viewonly = await ApiService.isViewonly();
-    if (serverOk && !viewonly) {
+    if (serverOk) {
       if (mounted) {
         setState(() => _isLoading = true);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Chargement de vos données...'), duration: Duration(seconds: 10)),
         );
       }
-      await SyncService().pullChanges();
+      try {
+        await ArbreService().rafraichir();
+      } catch (_) {
+        // Hors ligne : l'app s'ouvre sur le cache et réessaiera au démarrage.
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).clearSnackBars();
         setState(() => _isLoading = false);

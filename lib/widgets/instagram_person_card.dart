@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../theme/family_connect_theme.dart';
 import '../models/personne.dart';
 import '../models/date_partielle.dart';
+import '../utils/photo.dart';
 
 /// Person cards animées style Instagram avec micro-interactions
 /// Effet parallax, swipe actions, animations fluides
@@ -343,12 +344,11 @@ class _InstagramPersonCardState extends State<InstagramPersonCard>
       ),
       child: Stack(
         children: [
-          if (widget.personne.photoPath != null &&
-              File(widget.personne.photoPath!).existsSync())
+          if (photoProvider(widget.personne.photoPath) != null)
             ClipRRect(
               borderRadius: FamilyConnectTheme.radiusFull,
-              child: Image.file(
-                File(widget.personne.photoPath!),
+              child: Image(
+                image: photoProvider(widget.personne.photoPath)!,
                 width: 60,
                 height: 60,
                 fit: BoxFit.cover,
