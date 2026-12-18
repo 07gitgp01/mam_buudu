@@ -479,7 +479,7 @@ class _TreeScreenState extends State<TreeScreen> {
           const SizedBox(width: 20),
           _legendeItem(const Color(0xFFEC4899), 'Femme'),
           const SizedBox(width: 20),
-          _legendeItem(const Color(0xFF6366F1), 'Racine'),
+          _legendeItem(FamilyConnectTheme.primaryColor, 'Racine'),
           const SizedBox(width: 20),
           _legendeItem(const Color(0xFF6B7280), 'Autre'),
         ],
@@ -533,7 +533,7 @@ class _ArbrePainter extends CustomPainter {
 
   void _drawBackground(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = const Color(0xFF6366F1).withValues(alpha: 0.04)
+      ..color = FamilyConnectTheme.primaryColor.withValues(alpha: 0.04)
       ..style = PaintingStyle.fill;
     const step = 40.0;
     for (double x = 0; x < size.width; x += step) {
@@ -544,7 +544,7 @@ class _ArbrePainter extends CustomPainter {
   }
 
   Paint get _linePaint => Paint()
-    ..color = const Color(0xFF6366F1).withValues(alpha: 0.5)
+    ..color = FamilyConnectTheme.primaryColor.withValues(alpha: 0.5)
     ..strokeWidth = 2.0
     ..style = PaintingStyle.stroke
     ..strokeCap = StrokeCap.round;
@@ -573,7 +573,7 @@ class _ArbrePainter extends CustomPainter {
 
         final mid = Offset((left.dx + right.dx) / 2, left.dy);
         canvas.drawCircle(
-            mid, 6, Paint()..color = const Color(0xFF6366F1)..style = PaintingStyle.fill);
+            mid, 6, Paint()..color = FamilyConnectTheme.primaryColor..style = PaintingStyle.fill);
         canvas.drawCircle(
             mid,
             6,
@@ -653,7 +653,7 @@ class _ArbrePainter extends CustomPainter {
     final Color fill;
     final Color border;
     if (isRacine) {
-      fill = const Color(0xFF6366F1);
+      fill = FamilyConnectTheme.primaryColor;
       border = const Color(0xFF4F46E5);
     } else if (p.sexe == 'M') {
       fill = const Color(0xFF3B82F6);
@@ -679,7 +679,7 @@ class _ArbrePainter extends CustomPainter {
       canvas.drawRRect(
         rr.inflate(4),
         Paint()
-          ..color = const Color(0xFF6366F1).withValues(alpha: 0.3)
+          ..color = FamilyConnectTheme.primaryColor.withValues(alpha: 0.3)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3,
       );
