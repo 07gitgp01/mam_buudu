@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+import 'package:http/http.dart' as http;
 import 'dart:collection';
 import 'dart:io';
 import 'dart:math';
@@ -8,6 +10,7 @@ import '../models/union.dart';
 import '../database/personne_repository.dart';
 import '../database/union_repository.dart';
 import '../theme/family_connect_theme.dart';
+import '../utils/photo.dart';
 
 // ── Constantes de mise en page ──────────────────
 const double _nodeW = 140.0;
@@ -113,9 +116,16 @@ class _TreeScreenState extends State<TreeScreen> {
 
   Future<ui.Image?> _loadUiImage(String path) async {
     try {
-      final file = File(path);
-      if (!await file.exists()) return null;
-      final bytes = await file.readAsBytes();
+      final Uint8List bytes;
+      if (estPhotoDistante(path)) {
+        final res = await http.get(Uri.parse(path)).timeout(const Duration(seconds: 15));
+        if (res.statusCode != 200) return null;
+        bytes = res.bodyBytes;
+      } else {
+        final file = File(path);
+        if (!await file.exists()) return null;
+        bytes = await file.readAsBytes();
+      }
       final codec = await ui.instantiateImageCodec(
         bytes,
         targetWidth: 80,
@@ -313,12 +323,10 @@ class _TreeScreenState extends State<TreeScreen> {
               final p = liste[i];
               return ListTile(
                 leading: CircleAvatar(
-                  backgroundImage: (p.photoPath?.isNotEmpty == true)
-                      ? FileImage(File(p.photoPath!))
-                      : null,
+                  backgroundImage: photoProvider(p.photoPath),
                   backgroundColor:
                       p.sexe == 'M' ? FamilyConnectTheme.secondaryColor : Colors.pink[300],
-                  child: (p.photoPath?.isNotEmpty != true)
+                  child: photoProvider(p.photoPath) == null
                       ? Text(
                           (p.prenoms?.isNotEmpty == true ? p.prenoms![0] : '?').toUpperCase(),
                           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
