@@ -178,7 +178,7 @@ class _UnionFormScreenState extends State<UnionFormScreen> {
                           _dateDebut = date;
                         });
                       },
-                      hintText: 'Date de début',
+                      hintText: 'Date de début (mariage, union)',
                     ),
                     const SizedBox(height: 16),
                     
@@ -200,7 +200,7 @@ class _UnionFormScreenState extends State<UnionFormScreen> {
                           _dateFin = date;
                         });
                       },
-                      hintText: 'Date de fin (optionnel)',
+                      hintText: 'Date de fin',
                     ),
                     const SizedBox(height: 16),
                     

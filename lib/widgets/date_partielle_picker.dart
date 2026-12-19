@@ -1,398 +1,201 @@
 import 'package:flutter/material.dart';
-import '../models/date_partielle.dart';
+import 'package:flutter/services.dart';
 
+import '../models/date_partielle.dart';
+import '../theme/mb_theme.dart';
+
+/// Saisie d'une date facultative et partielle, en un seul coup d'œil :
+/// Jour · Mois · Année, chacun pouvant rester vide.
+///
+/// Tous les cas sont acceptés : aucune date, année seule, mois et année,
+/// ou date complète. Seule l'année est indispensable dès qu'on précise un
+/// mois ou un jour (l'API enregistre YYYY, YYYY-MM ou YYYY-MM-DD).
 class DatePartiellePicker extends StatefulWidget {
   final DatePartielle? initialValue;
   final ValueChanged<DatePartielle?> onChanged;
+
+  /// Libellé affiché au-dessus des champs (« Date de naissance »).
   final String? hintText;
 
-  const DatePartiellePicker({
-    super.key,
-    this.initialValue,
-    required this.onChanged,
-    this.hintText,
-  });
+  const DatePartiellePicker({super.key, this.initialValue, required this.onChanged, this.hintText});
 
   @override
   State<DatePartiellePicker> createState() => _DatePartiellePickerState();
 }
 
 class _DatePartiellePickerState extends State<DatePartiellePicker> {
-  late TextEditingController _controller;
-  DatePartielle? _currentValue;
+  static const _mois = [
+    'janvier',
+    'février',
+    'mars',
+    'avril',
+    'mai',
+    'juin',
+    'juillet',
+    'août',
+    'septembre',
+    'octobre',
+    'novembre',
+    'décembre',
+  ];
+
+  late final TextEditingController _annee = TextEditingController(
+    text: widget.initialValue?.annee.toString() ?? '',
+  );
+  int? _moisChoisi;
+  int? _jour;
 
   @override
   void initState() {
     super.initState();
-    _currentValue = widget.initialValue;
-    _controller = TextEditingController(
-      text: _currentValue?.toDisplayString() ?? '',
-    );
+    _moisChoisi = widget.initialValue?.mois;
+    _jour = widget.initialValue?.jour;
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _annee.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: _controller,
-      readOnly: true,
-      decoration: InputDecoration(
-        hintText: widget.hintText ?? 'Sélectionner une date',
-        suffixIcon: const Icon(Icons.calendar_today),
-        border: const OutlineInputBorder(),
-      ),
-      onTap: () => _showDatePicker(context),
-    );
+  int? get _anneeValide {
+    final a = int.tryParse(_annee.text.trim());
+    if (a == null || a < 1000 || a > DateTime.now().year + 1) return null;
+    return a;
   }
 
-  void _showDatePicker(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: const Text('Sélectionner une date'),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('Choisissez le mode de sélection :'),
-                const SizedBox(height: 16),
-                Column(
-                  children: [
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: () {
-                          Navigator.of(context).pop();
-                          _showNativeDatePicker(context);
-                        },
-                        icon: const Icon(Icons.calendar_today),
-                        label: const Text('Calendrier'),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: () {
-                          Navigator.of(context).pop();
-                          _showManualDatePicker(context);
-                        },
-                        icon: const Icon(Icons.edit),
-                        label: const Text('Manuel'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Annuler'),
-            ),
-          ],
-        );
-      },
-    );
-  }
+  int _joursDansMois(int mois, int? annee) =>
+      DateTime(annee ?? 2000, mois + 1, 0).day; // 2000 : bissextile, 29 février permis
 
-  void _showNativeDatePicker(BuildContext context) async {
-    try {
-      final DateTime? picked = await showDatePicker(
-        context: context,
-        initialDate: _currentValue != null 
-            ? DateTime(_currentValue!.annee, _currentValue!.mois ?? 1, _currentValue!.jour ?? 1)
-            : DateTime.now(),
-        firstDate: DateTime(1800),
-        lastDate: DateTime.now().add(const Duration(days: 365 * 50)),
-        locale: const Locale('fr', 'FR'),
-        helpText: 'Sélectionner une date',
-        cancelText: 'Annuler',
-        confirmText: 'Valider',
-        fieldLabelText: 'Date',
-        fieldHintText: 'JJ/MM/AAAA',
-      );
-
-      if (picked != null) {
-        final date = DatePartielle(
-          annee: picked.year,
-          mois: picked.month,
-          jour: picked.day,
-        );
-        
-        setState(() {
-          _currentValue = date;
-          _controller.text = date.toDisplayString();
-        });
-        widget.onChanged(date);
-      }
-    } catch (e) {
-      print('Error in showDatePicker: $e');
-      // Fallback vers le mode manuel si le DatePicker échoue
-      _showManualDatePicker(context);
+  void _emit() {
+    final a = _anneeValide;
+    if (_moisChoisi == null) _jour = null;
+    if (_jour != null && _moisChoisi != null && _jour! > _joursDansMois(_moisChoisi!, a)) {
+      _jour = null;
     }
+    widget.onChanged(a == null ? null : DatePartielle(annee: a, mois: _moisChoisi, jour: _jour));
   }
 
-  void _showManualDatePicker(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (BuildContext dialogContext) {
-        return DatePartielleDialog(
-          initialValue: _currentValue,
-          dialogContext: dialogContext,
-          onDateSelected: (date) {
-            // D'abord mettre à jour l'état local
-            setState(() {
-              _currentValue = date;
-              _controller.text = date?.toDisplayString() ?? '';
-            });
-            // Ensuite appeler le callback du parent
-            widget.onChanged(date);
-            // Le dialogue sera fermé par le _validateDate
-          },
-        );
-      },
-    );
+  void _effacer() {
+    setState(() {
+      _annee.clear();
+      _moisChoisi = null;
+      _jour = null;
+    });
+    widget.onChanged(null);
   }
-}
 
-class DatePartielleDialog extends StatefulWidget {
-  final DatePartielle? initialValue;
-  final ValueChanged<DatePartielle?> onDateSelected;
-  final BuildContext? dialogContext;
-
-  const DatePartielleDialog({
-    super.key,
-    this.initialValue,
-    required this.onDateSelected,
-    this.dialogContext,
-  });
-
-  @override
-  State<DatePartielleDialog> createState() => _DatePartielleDialogState();
-}
-
-class _DatePartielleDialogState extends State<DatePartielleDialog> {
-  late int _year;
-  int? _month;
-  int? _day;
-  bool _yearOnly = false;
-  bool _monthOnly = false;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.initialValue != null) {
-      _year = widget.initialValue!.annee;
-      _month = widget.initialValue!.mois;
-      _day = widget.initialValue!.jour;
-      
-      _yearOnly = (_month == null && _day == null);
-      _monthOnly = (_month != null && _day == null);
-    } else {
-      _year = DateTime.now().year;
+  String? get _aide {
+    final texte = _annee.text.trim();
+    if (texte.isNotEmpty && _anneeValide == null) {
+      return 'Année invalide (ex. 1955)';
     }
-  }
-
-  List<int> get _daysInMonth {
-    if (_month == null) return [];
-    
-    final year = _year;
-    final month = _month!;
-    
-    if (month == 2) {
-      // Vérifier année bissextile
-      if ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)) {
-        return List.generate(29, (index) => index + 1);
-      } else {
-        return List.generate(28, (index) => index + 1);
-      }
-    } else if ([4, 6, 9, 11].contains(month)) {
-      return List.generate(30, (index) => index + 1);
-    } else {
-      return List.generate(31, (index) => index + 1);
+    if (texte.isEmpty && (_moisChoisi != null || _jour != null)) {
+      return "Ajoutez l'année pour enregistrer le jour et le mois";
     }
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Sélectionner une date'),
-      content: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.6,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-            // Année
-            TextFormField(
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Année',
-                border: OutlineInputBorder(),
-              ),
-              initialValue: _year.toString(),
-              onChanged: (value) {
-                final year = int.tryParse(value);
-                if (year != null && year > 0) {
-                  setState(() {
-                    _year = year;
-                  });
-                }
-              },
-            ),
-            const SizedBox(height: 16),
-            
-            // Checkbox pour année seulement
-            CheckboxListTile(
-              title: const Text('Année seulement'),
-              value: _yearOnly,
-              onChanged: (value) {
-                setState(() {
-                  _yearOnly = value ?? false;
-                  if (_yearOnly) {
-                    _monthOnly = false;
-                    _month = null;
-                    _day = null;
-                  }
-                });
-              },
-            ),
-            
-            // Mois
-            if (!_yearOnly) ...[
-              DropdownButtonFormField<int>(
-                decoration: const InputDecoration(
-                  labelText: 'Mois',
-                  border: OutlineInputBorder(),
+    final vide = _annee.text.isEmpty && _moisChoisi == null && _jour == null;
+    final nbJours = _moisChoisi == null ? 31 : _joursDansMois(_moisChoisi!, _anneeValide);
+    final aide = _aide;
+
+    InputDecoration deco(String label) => InputDecoration(
+      labelText: label,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(widget.hintText ?? 'Date', style: MBText.title)),
+            Text('Facultatif', style: MBText.bodySmall),
+            if (!vide)
+              TextButton(
+                onPressed: _effacer,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 32),
+                  padding: const EdgeInsets.only(left: 8),
                 ),
-                initialValue: _month,
-                items: List.generate(12, (index) {
-                  final monthNames = [
-                    'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
-                    'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'
-                  ];
-                  return DropdownMenuItem(
-                    value: index + 1,
-                    child: Text(monthNames[index]),
-                  );
-                }),
-                onChanged: (value) {
-                  setState(() {
-                    _month = value;
-                    if (value != null && _day != null && _day! > _daysInMonth.length) {
-                      _day = _daysInMonth.length;
-                    }
-                  });
-                },
+                child: const Text('Effacer'),
               ),
-              const SizedBox(height: 16),
-              
-              // Checkbox pour mois seulement
-              CheckboxListTile(
-                title: const Text('Mois seulement'),
-                value: _monthOnly,
-                onChanged: (value) {
-                  setState(() {
-                    _monthOnly = value ?? false;
-                    if (_monthOnly) {
-                      _day = null;
-                    }
-                  });
-                },
-              ),
-            ],
-            
-            // Jour
-            if (!_yearOnly && _month != null && !_monthOnly) ...[
-              DropdownButtonFormField<int>(
-                decoration: const InputDecoration(
-                  labelText: 'Jour',
-                  border: OutlineInputBorder(),
-                ),
-                initialValue: _day,
-                items: _daysInMonth.map((day) {
-                  return DropdownMenuItem(
-                    value: day,
-                    child: Text('$day'),
-                  );
-                }).toList(),
-                onChanged: (value) {
-                  setState(() {
-                    _day = value;
-                  });
-                },
-              ),
-            ],
           ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 3,
+              child: DropdownButtonFormField<int?>(
+                initialValue: _jour,
+                key: ValueKey('jour-$_jour-$_moisChoisi'),
+                isExpanded: true,
+                decoration: deco('Jour'),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('—')),
+                  for (var j = 1; j <= nbJours; j++) DropdownMenuItem(value: j, child: Text('$j')),
+                ],
+                onChanged: _moisChoisi == null
+                    ? null
+                    : (v) {
+                        setState(() => _jour = v);
+                        _emit();
+                      },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 5,
+              child: DropdownButtonFormField<int?>(
+                initialValue: _moisChoisi,
+                key: ValueKey('mois-$_moisChoisi'),
+                isExpanded: true,
+                decoration: deco('Mois'),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('—')),
+                  for (var m = 1; m <= 12; m++)
+                    DropdownMenuItem(value: m, child: Text(_mois[m - 1])),
+                ],
+                onChanged: (v) {
+                  setState(() => _moisChoisi = v);
+                  _emit();
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 4,
+              child: TextField(
+                controller: _annee,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(4),
+                ],
+                decoration: deco('Année').copyWith(hintText: 'ex. 1955'),
+                onChanged: (_) {
+                  setState(() {});
+                  _emit();
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          aide ?? 'Laissez vide si elle est inconnue, ou indiquez seulement l\'année.',
+          style: MBText.bodySmall.copyWith(
+            fontSize: 11,
+            color: aide != null ? MBColors.terre : MBColors.textSecondary,
           ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Annuler'),
-        ),
-        TextButton(
-          onPressed: _clearDate,
-          child: const Text('Effacer'),
-        ),
-        ElevatedButton(
-          onPressed: _validateDate,
-          child: const Text('Valider'),
         ),
       ],
     );
-  }
-
-  void _clearDate() {
-    widget.onDateSelected(null);
-    Navigator.of(context).pop();
-  }
-
-  void _validateDate() {
-    print('=== VALIDATE DATE ===');
-    print('Year: $_year, Month: $_month, Day: $_day');
-    print('Year only: $_yearOnly, Month only: $_monthOnly');
-    
-    try {
-      print('Creating DatePartielle...');
-      final date = DatePartielle(
-        annee: _year,
-        mois: _month,
-        jour: _day,
-      );
-      print('DatePartielle created successfully: $date');
-      
-      print('Calling onDateSelected...');
-      widget.onDateSelected(date);
-      print('onDateSelected called');
-      
-      print('Popping dialog...');
-      if (widget.dialogContext != null) {
-        Navigator.of(widget.dialogContext!).pop();
-        print('Dialog popped with specific context');
-      } else {
-        Navigator.of(context).pop();
-        print('Dialog popped with default context');
-      }
-    } catch (e) {
-      print('ERROR in _validateDate: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erreur: $e')),
-      );
-      // NE PAS faire Navigator.pop() en cas d'erreur
-    }
-    print('=== END VALIDATE DATE ===');
   }
 }
