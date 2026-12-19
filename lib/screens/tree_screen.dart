@@ -1,18 +1,24 @@
-import 'dart:typed_data';
-import 'package:http/http.dart' as http;
 import 'dart:collection';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
-import '../models/personne.dart';
-import '../models/union.dart';
+import 'package:http/http.dart' as http;
+
 import '../database/personne_repository.dart';
 import '../database/union_repository.dart';
-import '../theme/family_connect_theme.dart';
+import '../models/personne.dart';
+import '../models/union.dart';
+import '../services/api_service.dart';
+import '../theme/mb_theme.dart';
+import '../utils/personne_ui.dart';
 import '../utils/photo.dart';
+import '../widgets/mb/mb_components.dart';
+import 'person_form_screen.dart';
 
-// ── Constantes de mise en page ──────────────────
+// ── Constantes de mise en page (vue graphique) ──
 const double _nodeW = 140.0;
 const double _nodeH = 64.0;
 const double _avatarR = 20.0; // rayon du cercle-photo
@@ -21,8 +27,15 @@ const double _levelH = 160.0;
 const double _hGap = 22.0;
 const double _canvasPad = 80.0;
 
-// ───────────────────────────────────────────────
+enum _Vue { generations, graphe }
+
+/// Arbre familial (maquette « Family Tree »).
+///
+/// Deux vues : « Générations » (cartes empilées par génération, lisible
+/// d'une main) et « Graphe » (arbre classique zoomable). Les personnes
+/// sans lien avec la racine choisie restent visibles en fin de liste.
 class TreeScreen extends StatefulWidget {
+  /// Personne de départ ; si elle n'existe pas, l'aîné(e) de la famille.
   final String racineId;
   const TreeScreen({super.key, required this.racineId});
 
@@ -36,23 +49,29 @@ class _TreeScreenState extends State<TreeScreen> {
 
   Map<String, Personne> _personnes = {};
   List<Union> _unions = [];
-
   Map<String, List<Union>> _unionsByParent = {};
   Map<String, Union> _unionByChild = {};
 
-  // Images préchargées : personId → dart:ui Image
+  // Images préchargées pour la vue graphique : personId → dart:ui Image
   Map<String, ui.Image> _images = {};
 
+  late String _racineId = widget.racineId;
+  Map<String, int> _genMap = {};
   Map<String, Offset> _positions = {};
   double _canvasW = 2000;
   double _canvasH = 2000;
   bool _isLoading = true;
+  bool _canEdit = false;
+  _Vue _vue = _Vue.generations;
 
   final TransformationController _tc = TransformationController();
 
   @override
   void initState() {
     super.initState();
+    ApiService.userCanEdit().then((v) {
+      if (mounted) setState(() => _canEdit = v);
+    });
     _charger();
   }
 
@@ -85,27 +104,36 @@ class _TreeScreenState extends State<TreeScreen> {
         }
       }
 
+      if (!_personnes.containsKey(_racineId)) _racineId = _racineParDefaut();
       _calculerPositions();
-      await _chargerImages();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erreur chargement : $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Erreur chargement : $e')));
       }
     }
-    if (mounted) {
-      setState(() => _isLoading = false);
-      WidgetsBinding.instance.addPostFrameCallback((_) => _centrer());
-    }
+    if (mounted) setState(() => _isLoading = false);
+    // Les photos ne servent qu'au graphe : chargées en arrière-plan.
+    _chargerImages().then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
-  // Charge les photos en dart:ui.Image (taille réduite pour les performances)
+  /// Racine par défaut : la personne née le plus tôt, sinon la première.
+  String _racineParDefaut() {
+    if (_personnes.isEmpty) return '';
+    final dates = _personnes.values.where((p) => p.dateNaissance != null).toList()
+      ..sort((a, b) => a.dateNaissance!.annee.compareTo(b.dateNaissance!.annee));
+    return (dates.isNotEmpty ? dates.first : _personnes.values.first).id;
+  }
+
   Future<void> _chargerImages() async {
     final newImages = <String, ui.Image>{};
     for (final p in _personnes.values) {
-      if (p.photoPath == null || p.photoPath!.isEmpty) continue;
-      final img = await _loadUiImage(p.photoPath!);
+      final photo = PersonneUi.photo(p);
+      if (photo == null) continue;
+      final img = await _loadUiImage(photo);
       if (img != null) newImages[p.id] = img;
     }
     for (final old in _images.values) {
@@ -126,11 +154,7 @@ class _TreeScreenState extends State<TreeScreen> {
         if (!await file.exists()) return null;
         bytes = await file.readAsBytes();
       }
-      final codec = await ui.instantiateImageCodec(
-        bytes,
-        targetWidth: 80,
-        targetHeight: 80,
-      );
+      final codec = await ui.instantiateImageCodec(bytes, targetWidth: 80, targetHeight: 80);
       final frame = await codec.getNextFrame();
       return frame.image;
     } catch (_) {
@@ -138,20 +162,17 @@ class _TreeScreenState extends State<TreeScreen> {
     }
   }
 
-  // ── BFS bidirectionnel + layout ─────────────────
+  // ── Générations (BFS bidirectionnel) + layout du graphe ──
 
   void _calculerPositions() {
+    _genMap = {};
+    _positions = {};
     if (_personnes.isEmpty) return;
 
-    final startId = _personnes.containsKey(widget.racineId)
-        ? widget.racineId
-        : _personnes.keys.first;
-
-    // BFS : génération 0 = racine, -1 = parents, +1 = enfants…
     final genMap = <String, int>{};
     final queue = Queue<String>();
-    genMap[startId] = 0;
-    queue.add(startId);
+    genMap[_racineId] = 0;
+    queue.add(_racineId);
 
     while (queue.isNotEmpty) {
       final pid = queue.removeFirst();
@@ -190,6 +211,7 @@ class _TreeScreenState extends State<TreeScreen> {
         }
       }
     }
+    _genMap = genMap;
 
     final byGen = <int, List<String>>{};
     for (final e in genMap.entries) {
@@ -208,7 +230,6 @@ class _TreeScreenState extends State<TreeScreen> {
     _canvasW = max(1200, maxRowW + _canvasPad * 2);
     _canvasH = max(800, (maxGen - minGen + 1) * _levelH + _canvasPad * 2);
 
-    _positions = {};
     for (final entry in byGen.entries) {
       final y = _canvasPad + (entry.key - minGen) * _levelH + _nodeH / 2;
       _placeRow(entry.value, y);
@@ -274,20 +295,31 @@ class _TreeScreenState extends State<TreeScreen> {
     }
   }
 
-  // ── Centrage ────────────────────────────────────
+  // ── Actions ─────────────────────────────────────
 
   void _centrer() {
     if (!mounted) return;
-    final pos = _positions[widget.racineId] ?? _positions.values.firstOrNull;
+    final pos = _positions[_racineId] ?? _positions.values.firstOrNull;
     if (pos == null) return;
     final s = MediaQuery.of(context).size;
-    _tc.value = Matrix4.translationValues(
-        s.width / 2 - pos.dx, s.height / 3 - pos.dy, 0);
+    _tc.value = Matrix4.translationValues(s.width / 2 - pos.dx, s.height / 3 - pos.dy, 0);
   }
 
-  void _reinitialiserVue() {
-    _tc.value = Matrix4.identity();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _centrer());
+  void _zoom(double facteur) {
+    final s = MediaQuery.of(context).size;
+    final centre = Offset(s.width / 2, s.height / 3);
+    _tc.value = _tc.value.clone()
+      ..translateByDouble(centre.dx, centre.dy, 0, 1)
+      ..scaleByDouble(facteur, facteur, 1, 1)
+      ..translateByDouble(-centre.dx, -centre.dy, 0, 1);
+  }
+
+  void _ouvrir(String id) =>
+      Navigator.pushNamed(context, '/person/detail', arguments: id).then((_) => _charger());
+
+  Future<void> _ajouter() async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const PersonFormScreen()));
+    _charger();
   }
 
   void _onTapDown(TapDownDetails d) {
@@ -301,204 +333,795 @@ class _TreeScreenState extends State<TreeScreen> {
         best = e.key;
       }
     }
-    if (best != null && mounted) {
-      Navigator.pushNamed(context, '/person/detail', arguments: best);
-    }
+    if (best != null) _ouvrir(best);
   }
 
   Future<void> _changerRacine() async {
-    final liste = _personnes.values.toList()
-      ..sort((a, b) => a.nomComplet.compareTo(b.nomComplet));
-
-    final id = await showDialog<String>(
+    final id = await showModalBottomSheet<String>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Changer de racine'),
-        content: SizedBox(
-          width: 340,
-          height: 460,
-          child: ListView.builder(
-            itemCount: liste.length,
-            itemBuilder: (ctx, i) {
-              final p = liste[i];
-              return ListTile(
-                leading: CircleAvatar(
-                  backgroundImage: photoProvider(p.photoPath),
-                  backgroundColor:
-                      p.sexe == 'M' ? FamilyConnectTheme.secondaryColor : Colors.pink[300],
-                  child: photoProvider(p.photoPath) == null
-                      ? Text(
-                          (p.prenoms?.isNotEmpty == true ? p.prenoms![0] : '?').toUpperCase(),
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                        )
-                      : null,
-                ),
-                title: Text(p.nomComplet),
-                subtitle: p.datesAffichage.isNotEmpty ? Text(p.datesAffichage) : null,
-                onTap: () => Navigator.pop(ctx, p.id),
-              );
-            },
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Annuler'),
-          ),
-        ],
-      ),
+      isScrollControlled: true,
+      builder: (_) => _ChoixRacine(personnes: _personnes.values.toList(), racineId: _racineId),
     );
-
-    if (id != null && mounted) {
-      Navigator.pushReplacementNamed(context, '/tree', arguments: id);
-    }
+    if (id == null || !mounted) return;
+    setState(() {
+      _racineId = id;
+      _calculerPositions();
+    });
+    if (_vue == _Vue.graphe) WidgetsBinding.instance.addPostFrameCallback((_) => _centrer());
   }
 
   // ── Build ────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
+    final c = context.mb;
+    final racine = _personnes[_racineId];
     return Scaffold(
-      backgroundColor: const Color(0xFFF0F4FF),
-      appBar: AppBar(
-        flexibleSpace: Container(
-          decoration: const BoxDecoration(gradient: FamilyConnectTheme.primaryGradient),
-        ),
-        backgroundColor: Colors.transparent,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        title: Text(
-          'Arbre${_personnes.isNotEmpty ? '  (${_personnes.length} pers.)' : ''}',
-          style: FamilyConnectTheme.h4.copyWith(color: Colors.white),
-        ),
+      appBar: MBTopBar(
+        section: 'Arbre familial',
         actions: [
           IconButton(
-            icon: const Icon(Icons.center_focus_strong),
-            onPressed: _reinitialiserVue,
-            tooltip: 'Centrer',
-          ),
-          IconButton(
-            icon: const Icon(Icons.person_search),
-            onPressed: _changerRacine,
-            tooltip: 'Changer racine',
+            tooltip: 'Changer de personne de départ',
+            onPressed: _personnes.isEmpty ? null : _changerRacine,
+            icon: const Icon(Icons.person_search_rounded),
           ),
         ],
       ),
+      floatingActionButton: _canEdit && !_isLoading
+          ? FloatingActionButton.extended(
+              onPressed: _ajouter,
+              icon: const Icon(Icons.person_add_alt_1_rounded),
+              label: const Text('Ajouter un membre'),
+            )
+          : null,
       body: _isLoading
-          ? _buildLoading()
+          ? const Center(child: CircularProgressIndicator())
           : _personnes.isEmpty
-              ? _buildEmpty()
-              : _buildArbre(),
-      bottomNavigationBar: _buildLegende(),
+          ? Center(
+              child: MBEmptyState(
+                icon: Icons.account_tree_rounded,
+                title: 'Votre arbre est vide',
+                message: 'Ajoutez les membres de la famille puis reliez-les par des unions.',
+                actionLabel: _canEdit ? 'Ajouter un membre' : null,
+                onAction: _ajouter,
+              ),
+            )
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(MBSpace.page, 4, MBSpace.page, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: SegmentedButton<_Vue>(
+                          segments: const [
+                            ButtonSegment(
+                              value: _Vue.generations,
+                              label: Text('Générations'),
+                              icon: Icon(Icons.view_agenda_outlined),
+                            ),
+                            ButtonSegment(
+                              value: _Vue.graphe,
+                              label: Text('Graphe'),
+                              icon: Icon(Icons.account_tree_outlined),
+                            ),
+                          ],
+                          selected: {_vue},
+                          showSelectedIcon: false,
+                          style: SegmentedButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            selectedBackgroundColor: c.primary,
+                            selectedForegroundColor: Colors.white,
+                          ),
+                          onSelectionChanged: (v) {
+                            setState(() => _vue = v.first);
+                            if (_vue == _Vue.graphe) {
+                              WidgetsBinding.instance.addPostFrameCallback((_) => _centrer());
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (racine != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(MBSpace.page, 0, MBSpace.page, 8),
+                    child: Row(
+                      children: [
+                        Icon(Icons.my_location_rounded, size: 16, color: c.primary),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                const TextSpan(text: 'Départ : '),
+                                TextSpan(
+                                  text: racine.nomComplet,
+                                  style: MBText.label.copyWith(color: c.primaryDark),
+                                ),
+                                TextSpan(text: ' · ${_personnes.length} membres'),
+                              ],
+                            ),
+                            style: MBText.bodySmall,
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: _changerRacine,
+                          child: Text('Changer', style: MBText.label.copyWith(color: c.primary)),
+                        ),
+                      ],
+                    ),
+                  ),
+                Expanded(child: _vue == _Vue.generations ? _buildGenerations() : _buildGraphe()),
+              ],
+            ),
     );
   }
 
-  Widget _buildLoading() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              gradient: FamilyConnectTheme.primaryGradient,
-              borderRadius: FamilyConnectTheme.radiusFull,
-            ),
-            child: const Padding(
-              padding: EdgeInsets.all(16),
-              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
-            ),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            'Construction de l\'arbre…',
-            style: FamilyConnectTheme.bodyMedium
-                .copyWith(color: FamilyConnectTheme.primaryColor),
-          ),
-        ],
-      ),
-    );
-  }
+  // ── Vue « Générations » ─────────────────────────
 
-  Widget _buildEmpty() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.account_tree, size: 64, color: Colors.grey[300]),
-          const SizedBox(height: 16),
-          Text('Arbre vide',
-              style: FamilyConnectTheme.h3.copyWith(color: Colors.grey[400])),
-          const SizedBox(height: 8),
-          Text(
-            'Ajoutez des membres et des unions\npour visualiser l\'arbre',
-            style: FamilyConnectTheme.bodyMedium.copyWith(color: Colors.grey[400]),
+  Widget _buildGenerations() {
+    final byGen = <int, List<Personne>>{};
+    for (final e in _genMap.entries) {
+      final p = _personnes[e.key];
+      if (p != null) byGen.putIfAbsent(e.value, () => []).add(p);
+    }
+    final gens = byGen.keys.toList()..sort();
+    final nonRelies = _personnes.values.where((p) => !_genMap.containsKey(p.id)).toList()
+      ..sort((a, b) => a.nomComplet.compareTo(b.nomComplet));
+
+    final children = <Widget>[];
+    for (var i = 0; i < gens.length; i++) {
+      final g = gens[i];
+      final membres = _ordonner(byGen[g]!);
+      final annees = membres.map((p) => p.dateNaissance?.annee).whereType<int>().toList()..sort();
+      final periode = annees.isEmpty
+          ? ''
+          : annees.first == annees.last
+          ? ' · ${annees.first}'
+          : ' · ${annees.first}–${annees.last}';
+      if (i > 0) children.add(_Connecteur(couple: false));
+      children.add(
+        _EnTeteGeneration(
+          numero: i + 1,
+          libelle: _libelleGeneration(g),
+          periode: periode,
+          terre: i == 0,
+        ),
+      );
+      children.add(const SizedBox(height: 12));
+
+      final racine = membres.where((p) => p.id == _racineId).toList();
+      final autres = membres.where((p) => p.id != _racineId).toList();
+      if (racine.isNotEmpty) {
+        children.add(
+          _CarteRacine(
+            p: racine.first,
+            enfants: _nbEnfants(racine.first.id),
+            unions: (_unionsByParent[racine.first.id] ?? []).length,
+            freres: (_unionByChild[racine.first.id]?.enfantIds.length ?? 1) - 1,
+            onTap: () => _ouvrir(racine.first.id),
+          ),
+        );
+        if (autres.isNotEmpty) children.add(const SizedBox(height: 12));
+      }
+      children.add(_grille(autres, g));
+    }
+
+    if (nonRelies.isNotEmpty) {
+      children.add(const SizedBox(height: 28));
+      children.add(
+        _EnTeteGeneration(
+          numero: null,
+          libelle: 'Pas encore reliés à cette branche',
+          periode: ' · ${nonRelies.length}',
+          terre: false,
+        ),
+      );
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 12),
+          child: Text(
+            'Ajoutez une union (parents, conjoint) pour les placer dans l\'arbre.',
             textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildArbre() {
-    return InteractiveViewer(
-      transformationController: _tc,
-      minScale: 0.05,
-      maxScale: 5.0,
-      boundaryMargin: const EdgeInsets.all(400),
-      child: GestureDetector(
-        onTapDown: _onTapDown,
-        child: SizedBox(
-          width: _canvasW,
-          height: _canvasH,
-          child: CustomPaint(
-            painter: _ArbrePainter(
-              positions: _positions,
-              personnes: _personnes,
-              unions: _unions,
-              images: _images,
-              racineId: widget.racineId,
-            ),
-            size: Size(_canvasW, _canvasH),
+            style: MBText.bodySmall,
           ),
         ),
+      );
+      children.add(_grille(nonRelies, null));
+    }
+
+    return RefreshIndicator(
+      onRefresh: _charger,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(MBSpace.page, 4, MBSpace.page, 100),
+        children: children,
       ),
     );
   }
 
-  Widget _buildLegende() {
-    return Container(
-      height: 40,
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          _legendeItem(const Color(0xFF3B82F6), 'Homme'),
-          const SizedBox(width: 20),
-          _legendeItem(const Color(0xFFEC4899), 'Femme'),
-          const SizedBox(width: 20),
-          _legendeItem(FamilyConnectTheme.primaryColor, 'Racine'),
-          const SizedBox(width: 20),
-          _legendeItem(const Color(0xFF6B7280), 'Autre'),
-        ],
-      ),
-    );
-  }
+  /// Grille à 2 colonnes : un couple occupe toujours une ligne entière
+  /// (côte à côte), les personnes seules se rangent deux par deux.
+  Widget _grille(List<Personne> membres, int? gen) {
+    if (membres.isEmpty) return const SizedBox.shrink();
+    final ids = membres.map((p) => p.id).toList();
+    final lignes = <List<Personne>>[];
+    final seuls = <Personne>[];
+    final faits = <String>{};
+    for (final p in membres) {
+      if (faits.contains(p.id)) continue;
+      faits.add(p.id);
+      final sid = gen == null ? null : _spouseIn(p.id, ids);
+      if (sid != null && !faits.contains(sid)) {
+        faits.add(sid);
+        lignes.add([p, _personnes[sid]!]);
+      } else {
+        seuls.add(p);
+      }
+    }
+    for (var i = 0; i < seuls.length; i += 2) {
+      lignes.add(seuls.sublist(i, min(i + 2, seuls.length)));
+    }
 
-  Widget _legendeItem(Color color, String label) {
-    return Row(
+    Widget carte(Personne p) => _CartePersonne(
+      p: p,
+      role: gen == null ? null : _role(p, gen),
+      enfants: _nbEnfants(p.id),
+      onTap: () => _ouvrir(p.id),
+    );
+
+    return Column(
       children: [
-        Container(
-          width: 14,
-          height: 14,
-          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3)),
-        ),
-        const SizedBox(width: 5),
-        Text(label,
-            style: FamilyConnectTheme.caption.copyWith(color: Colors.grey[600])),
+        for (var i = 0; i < lignes.length; i++) ...[
+          if (i > 0) const SizedBox(height: 12),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: carte(lignes[i][0])),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: lignes[i].length > 1 ? carte(lignes[i][1]) : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
+    );
+  }
+
+  /// Ordre d'affichage : couples côte à côte (homme à gauche), puis par âge.
+  List<Personne> _ordonner(List<Personne> membres) {
+    final tries = [...membres]
+      ..sort((a, b) => (a.dateNaissance?.annee ?? 9999).compareTo(b.dateNaissance?.annee ?? 9999));
+    final ids = tries.map((p) => p.id).toList();
+    final out = <Personne>[];
+    final faits = <String>{};
+    for (final p in tries) {
+      if (faits.contains(p.id)) continue;
+      final sid = _spouseIn(p.id, ids);
+      if (sid != null && !faits.contains(sid)) {
+        final s = _personnes[sid]!;
+        final homme = p.sexe == 'M' || s.sexe == 'F' ? p : s;
+        out.addAll([homme, homme == p ? s : p]);
+        faits.addAll([p.id, sid]);
+      } else {
+        out.add(p);
+        faits.add(p.id);
+      }
+    }
+    return out;
+  }
+
+  int _nbEnfants(String id) =>
+      (_unionsByParent[id] ?? []).fold(0, (n, u) => n + u.enfantIds.length);
+
+  String _libelleGeneration(int g) {
+    final prenom = _personnes[_racineId] == null ? '' : PersonneUi.prenom(_personnes[_racineId]!);
+    return switch (g) {
+      <= -3 => 'Ancêtres',
+      -2 => 'Grands-parents',
+      -1 => 'Parents',
+      0 => 'Branche de $prenom',
+      1 => 'Enfants',
+      2 => 'Petits-enfants',
+      3 => 'Arrière-petits-enfants',
+      _ => 'Descendants',
+    };
+  }
+
+  /// Lien avec la personne de départ, affiché au-dessus du nom.
+  String? _role(Personne p, int gen) {
+    final f = p.sexe == 'F';
+    final unionRacine = _unionByChild[_racineId];
+    final conjoint = (_unionsByParent[_racineId] ?? []).any((u) => u.parentIds.contains(p.id));
+    if (conjoint) return f ? 'Épouse' : 'Époux';
+    // Conjoint(e) entré(e) dans la famille par alliance : pas de parents dans
+    // l'arbre, mais en union avec quelqu'un de la même génération.
+    if (_unionByChild[p.id] == null) {
+      for (final u in (_unionsByParent[p.id] ?? [])) {
+        for (final sid in u.parentIds) {
+          final s = _personnes[sid];
+          if (sid != p.id && s != null && _genMap[sid] == gen) {
+            return '${f ? 'Épouse' : 'Époux'} de ${PersonneUi.prenom(s)}';
+          }
+        }
+      }
+    }
+    switch (gen) {
+      case -1:
+        if (unionRacine?.parentIds.contains(p.id) == true) return f ? 'Mère' : 'Père';
+        return f ? 'Tante' : 'Oncle';
+      case -2:
+        return f ? 'Grand-mère' : 'Grand-père';
+      case 0:
+        if (unionRacine?.enfantIds.contains(p.id) == true) return f ? 'Sœur' : 'Frère';
+        return f ? 'Cousine' : 'Cousin';
+      case 1:
+        final enfant = (_unionsByParent[_racineId] ?? []).any((u) => u.enfantIds.contains(p.id));
+        if (enfant) return f ? 'Fille' : 'Fils';
+        return f ? 'Nièce' : 'Neveu';
+      case 2:
+        return f ? 'Petite-fille' : 'Petit-fils';
+    }
+    return null;
+  }
+
+  // ── Vue « Graphe » ──────────────────────────────
+
+  Widget _buildGraphe() {
+    final c = context.mb;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: InteractiveViewer(
+            transformationController: _tc,
+            minScale: 0.05,
+            maxScale: 5.0,
+            constrained: false,
+            boundaryMargin: const EdgeInsets.all(400),
+            child: GestureDetector(
+              onTapDown: _onTapDown,
+              child: SizedBox(
+                width: _canvasW,
+                height: _canvasH,
+                child: CustomPaint(
+                  painter: _ArbrePainter(
+                    primary: c.primary,
+                    primaryDark: c.primaryDark,
+                    positions: _positions,
+                    personnes: _personnes,
+                    unions: _unions,
+                    images: _images,
+                    racineId: _racineId,
+                  ),
+                  size: Size(_canvasW, _canvasH),
+                ),
+              ),
+            ),
+          ),
+        ),
+        // Commandes de zoom (maquette : colonne blanche à droite)
+        Positioned(
+          right: MBSpace.page,
+          top: 8,
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(MBRadius.xl),
+              boxShadow: MBShadow.md,
+            ),
+            child: Column(
+              children: [
+                IconButton(
+                  tooltip: 'Zoomer',
+                  onPressed: () => _zoom(1.25),
+                  icon: const Icon(Icons.add),
+                ),
+                IconButton(
+                  tooltip: 'Dézoomer',
+                  onPressed: () => _zoom(0.8),
+                  icon: const Icon(Icons.remove),
+                ),
+                IconButton(
+                  tooltip: 'Recentrer',
+                  onPressed: () {
+                    _tc.value = Matrix4.identity();
+                    WidgetsBinding.instance.addPostFrameCallback((_) => _centrer());
+                  },
+                  icon: Icon(Icons.my_location_rounded, color: c.primary),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Positioned(
+          left: MBSpace.page,
+          bottom: 16,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(MBRadius.full),
+              boxShadow: MBShadow.xs,
+            ),
+            child: Row(
+              children: [
+                _legende(const Color(0xFF3B82F6), 'Homme'),
+                const SizedBox(width: 12),
+                _legende(const Color(0xFFEC4899), 'Femme'),
+                const SizedBox(width: 12),
+                _legende(c.primary, 'Départ'),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _legende(Color color, String label) => Row(
+    children: [
+      Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+      const SizedBox(width: 4),
+      Text(label, style: MBText.bodySmall.copyWith(fontSize: 11)),
+    ],
+  );
+}
+
+// ──────────────────────────────────────────────
+// Éléments de la vue « Générations »
+// ──────────────────────────────────────────────
+
+class _EnTeteGeneration extends StatelessWidget {
+  final int? numero;
+  final String libelle;
+  final String periode;
+  final bool terre;
+  const _EnTeteGeneration({
+    required this.numero,
+    required this.libelle,
+    required this.periode,
+    required this.terre,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mb;
+    final fg = terre ? MBColors.terre : c.primaryDark;
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(
+          color: terre ? MBColors.terreBg : c.bgMuted,
+          borderRadius: BorderRadius.circular(MBRadius.full),
+        ),
+        child: Text(
+          '${numero != null ? 'GÉNÉRATION $numero · ' : ''}${libelle.toUpperCase()}$periode',
+          textAlign: TextAlign.center,
+          style: MBText.overline.copyWith(color: fg, fontSize: 10.5),
+        ),
+      ),
+    );
+  }
+}
+
+class _Connecteur extends StatelessWidget {
+  final bool couple;
+  const _Connecteur({required this.couple});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mb;
+    return SizedBox(
+      height: 36,
+      child: Center(
+        child: Column(
+          children: [
+            Container(width: 2, height: 26, color: c.primaryLight),
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: c.primaryLight, shape: BoxShape.circle),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CartePersonne extends StatelessWidget {
+  final Personne p;
+  final String? role;
+  final int enfants;
+  final VoidCallback onTap;
+  const _CartePersonne({
+    required this.p,
+    required this.role,
+    required this.enfants,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mb;
+    final vivant = PersonneUi.estVivant(p);
+    final f = p.sexe == 'F';
+    return MBCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              MBAvatar(
+                initials: PersonneUi.initiales(p),
+                photo: PersonneUi.photo(p),
+                size: 44,
+                ring: true,
+                ringColor: vivant ? c.primaryLight : MBColors.border,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (role != null)
+                      Text(
+                        role!.toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: MBText.overline.copyWith(
+                          fontSize: 9.5,
+                          color: f ? MBColors.terre : c.primary,
+                        ),
+                      ),
+                    Text(
+                      PersonneUi.prenom(p),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: MBText.h3,
+                    ),
+                    Text(
+                      PersonneUi.nom(p),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: MBText.bodySmall.copyWith(fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  PersonneUi.dates(p) ?? 'Date inconnue',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: MBText.bodySmall.copyWith(fontSize: 11),
+                ),
+              ),
+              if (enfants > 0)
+                MBPill(label: '$enfants', icon: Icons.escalator_warning_rounded, dense: true),
+            ],
+          ),
+          if ((p.lieuNaissance ?? '').isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(Icons.place_outlined, size: 14, color: MBColors.terre),
+                const SizedBox(width: 3),
+                Expanded(
+                  child: Text(
+                    p.lieuNaissance!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: MBText.label.copyWith(fontSize: 11),
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, size: 18, color: MBColors.textMuted),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Carte mise en avant de la personne de départ (maquette « Lineage Keeper »).
+class _CarteRacine extends StatelessWidget {
+  final Personne p;
+  final int enfants;
+  final int unions;
+  final int freres;
+  final VoidCallback onTap;
+  const _CarteRacine({
+    required this.p,
+    required this.enfants,
+    required this.unions,
+    required this.freres,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mb;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        MBCard(
+          onTap: onTap,
+          padding: const EdgeInsets.fromLTRB(16, 22, 16, 16),
+          border: Border.all(color: c.primary, width: 1.5),
+          radius: BorderRadius.circular(MBRadius.hero),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  MBAvatar(
+                    initials: PersonneUi.initiales(p),
+                    photo: PersonneUi.photo(p),
+                    size: 64,
+                    ring: true,
+                    ringColor: c.primary,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(p.nomComplet, style: MBText.h1.copyWith(fontSize: 20)),
+                        if ((p.lieuNaissance ?? '').isNotEmpty)
+                          Row(
+                            children: [
+                              Icon(Icons.place_outlined, size: 14, color: MBColors.terre),
+                              const SizedBox(width: 3),
+                              Expanded(
+                                child: Text(
+                                  p.lieuNaissance!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: MBText.bodySmall,
+                                ),
+                              ),
+                            ],
+                          ),
+                        Text(PersonneUi.dates(p) ?? 'Date inconnue', style: MBText.bodySmall),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: c.primaryBg,
+                  borderRadius: BorderRadius.circular(MBRadius.xl),
+                ),
+                child: Row(
+                  children: [
+                    _chiffre(
+                      context,
+                      '$enfants',
+                      enfants > 1 ? 'Enfants' : 'Enfant',
+                      c.primaryDark,
+                    ),
+                    _chiffre(context, '$unions', unions > 1 ? 'Unions' : 'Union', MBColors.terre),
+                    _chiffre(context, '${freres < 0 ? 0 : freres}', 'Frères/sœurs', c.primaryDark),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Positioned(
+          top: -11,
+          right: 18,
+          child: MBPill(
+            label: 'Personne de départ',
+            icon: Icons.my_location_rounded,
+            color: Colors.white,
+            background: c.primaryDark,
+            dense: true,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _chiffre(BuildContext context, String v, String l, Color col) => Expanded(
+    child: Column(
+      children: [
+        Text(v, style: MBText.h1.copyWith(color: col, height: 1.1)),
+        Text(l, style: MBText.bodySmall.copyWith(fontSize: 11)),
+      ],
+    ),
+  );
+}
+
+/// Liste avec recherche pour choisir la personne de départ.
+class _ChoixRacine extends StatefulWidget {
+  final List<Personne> personnes;
+  final String racineId;
+  const _ChoixRacine({required this.personnes, required this.racineId});
+
+  @override
+  State<_ChoixRacine> createState() => _ChoixRacineState();
+}
+
+class _ChoixRacineState extends State<_ChoixRacine> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mb;
+    final liste =
+        widget.personnes
+            .where((p) => p.nomComplet.toLowerCase().contains(_q.toLowerCase()))
+            .toList()
+          ..sort((a, b) => a.nomComplet.compareTo(b.nomComplet));
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.75,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(MBSpace.page, 0, MBSpace.page, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Partir de…', style: MBText.h2),
+                Text(
+                  'L\'arbre s\'organise autour de la personne choisie.',
+                  style: MBText.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  autofocus: false,
+                  decoration: const InputDecoration(
+                    hintText: 'Rechercher un membre',
+                    prefixIcon: Icon(Icons.search_rounded),
+                  ),
+                  onChanged: (v) => setState(() => _q = v),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              itemCount: liste.length,
+              itemBuilder: (ctx, i) {
+                final p = liste[i];
+                final actuel = p.id == widget.racineId;
+                return ListTile(
+                  leading: MBAvatar(
+                    initials: PersonneUi.initiales(p),
+                    photo: PersonneUi.photo(p),
+                    size: 40,
+                  ),
+                  title: Text(p.nomComplet),
+                  subtitle: Text(PersonneUi.dates(p) ?? 'Date inconnue'),
+                  trailing: actuel ? Icon(Icons.check_circle_rounded, color: c.primary) : null,
+                  onTap: () => Navigator.pop(ctx, p.id),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -513,8 +1136,12 @@ class _ArbrePainter extends CustomPainter {
   final List<Union> unions;
   final Map<String, ui.Image> images;
   final String racineId;
+  final Color primary;
+  final Color primaryDark;
 
   _ArbrePainter({
+    required this.primary,
+    required this.primaryDark,
     required this.positions,
     required this.personnes,
     required this.unions,
@@ -533,7 +1160,7 @@ class _ArbrePainter extends CustomPainter {
 
   void _drawBackground(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = FamilyConnectTheme.primaryColor.withValues(alpha: 0.04)
+      ..color = primary.withValues(alpha: 0.04)
       ..style = PaintingStyle.fill;
     const step = 40.0;
     for (double x = 0; x < size.width; x += step) {
@@ -544,7 +1171,7 @@ class _ArbrePainter extends CustomPainter {
   }
 
   Paint get _linePaint => Paint()
-    ..color = FamilyConnectTheme.primaryColor.withValues(alpha: 0.5)
+    ..color = primary.withValues(alpha: 0.5)
     ..strokeWidth = 2.0
     ..style = PaintingStyle.stroke
     ..strokeCap = StrokeCap.round;
@@ -553,10 +1180,7 @@ class _ArbrePainter extends CustomPainter {
 
   void _drawConnections(Canvas canvas) {
     for (final u in unions) {
-      final parentPositions = u.parentIds
-          .map((id) => positions[id])
-          .whereType<Offset>()
-          .toList();
+      final parentPositions = u.parentIds.map((id) => positions[id]).whereType<Offset>().toList();
 
       Offset anchor;
 
@@ -573,14 +1197,20 @@ class _ArbrePainter extends CustomPainter {
 
         final mid = Offset((left.dx + right.dx) / 2, left.dy);
         canvas.drawCircle(
-            mid, 6, Paint()..color = FamilyConnectTheme.primaryColor..style = PaintingStyle.fill);
+          mid,
+          6,
+          Paint()
+            ..color = primary
+            ..style = PaintingStyle.fill,
+        );
         canvas.drawCircle(
-            mid,
-            6,
-            Paint()
-              ..color = Colors.white
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 2);
+          mid,
+          6,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2,
+        );
         anchor = mid;
       } else if (parentPositions.length == 1) {
         anchor = parentPositions.first;
@@ -588,20 +1218,13 @@ class _ArbrePainter extends CustomPainter {
         continue;
       }
 
-      final childPositions = u.enfantIds
-          .map((eid) => positions[eid])
-          .whereType<Offset>()
-          .toList();
+      final childPositions = u.enfantIds.map((eid) => positions[eid]).whereType<Offset>().toList();
       if (childPositions.isEmpty) continue;
 
       final fromY = anchor.dy + _nodeH / 2;
       final barY = childPositions.map((p) => p.dy).reduce(min) - _nodeH / 2 - 16;
 
-      canvas.drawLine(
-        Offset(anchor.dx, fromY),
-        Offset(anchor.dx, barY),
-        _linePaint,
-      );
+      canvas.drawLine(Offset(anchor.dx, fromY), Offset(anchor.dx, barY), _linePaint);
 
       if (childPositions.length > 1) {
         final minX = childPositions.map((p) => p.dx).reduce(min);
@@ -610,11 +1233,7 @@ class _ArbrePainter extends CustomPainter {
       }
 
       for (final cp in childPositions) {
-        canvas.drawLine(
-          Offset(cp.dx, barY),
-          Offset(cp.dx, cp.dy - _nodeH / 2),
-          _linePaint,
-        );
+        canvas.drawLine(Offset(cp.dx, barY), Offset(cp.dx, cp.dy - _nodeH / 2), _linePaint);
       }
     }
   }
@@ -624,7 +1243,13 @@ class _ArbrePainter extends CustomPainter {
   void _drawNodes(Canvas canvas) {
     // Racine dessinée en dernier (au premier plan)
     final entries = positions.entries.toList()
-      ..sort((a, b) => a.key == racineId ? 1 : b.key == racineId ? -1 : 0);
+      ..sort(
+        (a, b) => a.key == racineId
+            ? 1
+            : b.key == racineId
+            ? -1
+            : 0,
+      );
     for (final e in entries) {
       final p = personnes[e.key];
       if (p != null) _drawPersonne(canvas, p, isRacine: e.key == racineId);
@@ -653,8 +1278,8 @@ class _ArbrePainter extends CustomPainter {
     final Color fill;
     final Color border;
     if (isRacine) {
-      fill = FamilyConnectTheme.primaryColor;
-      border = const Color(0xFF4F46E5);
+      fill = primary;
+      border = primaryDark;
     } else if (p.sexe == 'M') {
       fill = const Color(0xFF3B82F6);
       border = const Color(0xFF2563EB);
@@ -666,20 +1291,26 @@ class _ArbrePainter extends CustomPainter {
       border = const Color(0xFF4B5563);
     }
 
-    canvas.drawRRect(rr, Paint()..color = fill..style = PaintingStyle.fill);
     canvas.drawRRect(
-        rr,
-        Paint()
-          ..color = border
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = isRacine ? 3 : 2);
+      rr,
+      Paint()
+        ..color = fill
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawRRect(
+      rr,
+      Paint()
+        ..color = border
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isRacine ? 3 : 2,
+    );
 
     // Halo lumineux pour la racine
     if (isRacine) {
       canvas.drawRRect(
         rr.inflate(4),
         Paint()
-          ..color = FamilyConnectTheme.primaryColor.withValues(alpha: 0.3)
+          ..color = primary.withValues(alpha: 0.3)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3,
       );
@@ -688,14 +1319,16 @@ class _ArbrePainter extends CustomPainter {
     // ── Avatar (cercle photo, côté gauche) ──────
     final avatarCenter = Offset(l + 8 + _avatarR, pos.dy);
     final avatarRect = Rect.fromCenter(
-        center: avatarCenter, width: _avatarR * 2, height: _avatarR * 2);
+      center: avatarCenter,
+      width: _avatarR * 2,
+      height: _avatarR * 2,
+    );
 
     final img = images[p.id];
     if (img != null) {
       // Photo clippée en cercle
       canvas.save();
-      canvas.clipRRect(
-          RRect.fromRectAndRadius(avatarRect, const Radius.circular(_avatarR)));
+      canvas.clipRRect(RRect.fromRectAndRadius(avatarRect, const Radius.circular(_avatarR)));
       canvas.drawImageRect(
         img,
         Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
@@ -712,14 +1345,12 @@ class _ArbrePainter extends CustomPainter {
           ..color = Colors.white.withValues(alpha: 0.25)
           ..style = PaintingStyle.fill,
       );
-      final initial =
-          (p.prenoms?.isNotEmpty == true ? p.prenoms![0] : '?').toUpperCase();
+      final initial = (p.prenoms?.isNotEmpty == true ? p.prenoms![0] : '?').toUpperCase();
       _text(
         canvas,
         initial,
         avatarCenter,
-        const TextStyle(
-            color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
+        const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
       );
     }
 
