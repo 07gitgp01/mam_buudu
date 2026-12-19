@@ -637,6 +637,42 @@ class ApiService {
 
   /// Upload un média (photo/vidéo) de story vers Cloudinary via l'API.
   /// Retourne `{mediaUrl, mediaType}` ou `null` en cas d'échec.
+  /// Export GEDCOM de l'arbre (même fichier que le bouton du web).
+  /// Renvoie le texte du fichier, ou null en cas d'échec.
+  static Future<String?> exportGedcom() async {
+    try {
+      final response = await get('/api/export/gedcom');
+      if (response.statusCode != 200) return null;
+      return utf8.decode(response.bodyBytes);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Import GEDCOM. L'API ne l'accepte que si l'arbre est encore vide.
+  /// Renvoie (erreur, personnes créées, unions créées).
+  static Future<({String? erreur, int personnes, int unions})> importGedcom(File file) async {
+    try {
+      final token = await getToken();
+      final request = http.MultipartRequest('POST', Uri.parse('$_baseUrl/api/import/gedcom'));
+      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.files.add(await http.MultipartFile.fromPath('fichier', file.path));
+      final streamed = await request.send().timeout(const Duration(seconds: 60));
+      final response = await http.Response.fromStream(streamed);
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode == 201) {
+        return (
+          erreur: null,
+          personnes: body['personnesCreees'] as int? ?? 0,
+          unions: body['unionsCreees'] as int? ?? 0,
+        );
+      }
+      return (erreur: body['error'] as String? ?? 'Import impossible', personnes: 0, unions: 0);
+    } catch (_) {
+      return (erreur: 'Impossible de joindre le serveur.', personnes: 0, unions: 0);
+    }
+  }
+
   static Future<Map<String, dynamic>?> uploadStoryMedia(File file) async {
     try {
       final token = await getToken();

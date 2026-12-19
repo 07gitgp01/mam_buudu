@@ -23,6 +23,7 @@ import '../theme/mb_theme.dart';
 import '../widgets/family_profile_screen.dart';
 import '../screens/notifications_screen.dart';
 import '../screens/membres_screen.dart';
+import '../screens/more/gedcom_screen.dart';
 import '../screens/more/change_password_screen.dart';
 
 /// Navigation principale (maquette) : 5 onglets en bas de l'écran,
@@ -162,6 +163,9 @@ class _MainShellState extends State<MainShell> {
             MoreEntry(Icons.menu_book_rounded, 'Livret de famille', 'Exporter l\'arbre en PDF',
                 () => _push(const LivretScreen()),
                 accent: MBColors.terre),
+            MoreEntry(Icons.swap_vert_rounded, 'Exporter ou importer',
+                'Fichier GEDCOM, le format des logiciels de généalogie',
+                () => _push(const GedcomScreen())),
           ],
           administration: [
             MoreEntry(Icons.qr_code_2_rounded, 'Inviter', 'Code famille et QR code de consultation',
