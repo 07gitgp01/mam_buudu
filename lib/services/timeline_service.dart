@@ -97,35 +97,41 @@ class TimelineService {
         final genre = p.sexe == 'F' ? 'e' : '';
 
         if (p.dateNaissance != null) {
-          events.add(TimelineEvent(
-            id: 'auto-naissance-${p.id}',
-            title: 'Naissance de $nom',
-            description: p.lieuNaissance != null
-                ? '$nom est né$genre à ${p.lieuNaissance}.'
-                : '$nom est né$genre dans la famille.',
-            type: TimelineEventType.birth,
-            eventDate: _dateFromPartielle(p.dateNaissance!),
-            createdAt: p.createdAt,
-            creatorId: '',
-            location: p.lieuNaissance,
-            isAuto: true,
-          ));
+          events.add(
+            TimelineEvent(
+              id: 'auto-naissance-${p.id}',
+              title: 'Naissance de $nom',
+              description: p.lieuNaissance != null
+                  ? '$nom est né$genre à ${p.lieuNaissance}.'
+                  : '$nom est né$genre dans la famille.',
+              type: TimelineEventType.birth,
+              eventDate: _dateFromPartielle(p.dateNaissance!),
+              metadata: {'precision': _precision(p.dateNaissance!)},
+              createdAt: p.createdAt,
+              creatorId: '',
+              location: p.lieuNaissance,
+              isAuto: true,
+            ),
+          );
         }
 
         if (p.dateDeces != null) {
-          events.add(TimelineEvent(
-            id: 'auto-deces-${p.id}',
-            title: 'Décès de $nom',
-            description: p.lieuDeces != null
-                ? '$nom nous a quittés à ${p.lieuDeces}.'
-                : '$nom nous a quittés.',
-            type: TimelineEventType.death,
-            eventDate: _dateFromPartielle(p.dateDeces!),
-            createdAt: p.createdAt,
-            creatorId: '',
-            location: p.lieuDeces,
-            isAuto: true,
-          ));
+          events.add(
+            TimelineEvent(
+              id: 'auto-deces-${p.id}',
+              title: 'Décès de $nom',
+              description: p.lieuDeces != null
+                  ? '$nom nous a quittés à ${p.lieuDeces}.'
+                  : '$nom nous a quittés.',
+              type: TimelineEventType.death,
+              eventDate: _dateFromPartielle(p.dateDeces!),
+              metadata: {'precision': _precision(p.dateDeces!)},
+              createdAt: p.createdAt,
+              creatorId: '',
+              location: p.lieuDeces,
+              isAuto: true,
+            ),
+          );
         }
       }
 
@@ -135,17 +141,20 @@ class TimelineService {
             .map((id) => personnesById[id]?.nomComplet)
             .whereType<String>()
             .join(' & ');
-        events.add(TimelineEvent(
-          id: 'auto-mariage-${u.id}',
-          title: noms.isNotEmpty ? 'Mariage : $noms' : 'Mariage familial',
-          description: 'Cérémonie de mariage.',
-          type: TimelineEventType.marriage,
-          eventDate: _dateFromPartielle(u.dateDebut!),
-          createdAt: DateTime.now(),
-          creatorId: '',
-          location: u.lieuDebut,
-          isAuto: true,
-        ));
+        events.add(
+          TimelineEvent(
+            id: 'auto-mariage-${u.id}',
+            title: noms.isNotEmpty ? 'Mariage : $noms' : 'Mariage familial',
+            description: 'Cérémonie de mariage.',
+            type: TimelineEventType.marriage,
+            eventDate: _dateFromPartielle(u.dateDebut!),
+            metadata: {'precision': _precision(u.dateDebut!)},
+            createdAt: DateTime.now(),
+            creatorId: '',
+            location: u.lieuDebut,
+            isAuto: true,
+          ),
+        );
       }
 
       return events;
@@ -154,6 +163,11 @@ class TimelineService {
       return [];
     }
   }
+
+  /// Précision d'une date partielle, pour ne pas afficher « 1 janv. »
+  /// quand seule l'année est connue : 'annee', 'mois' ou 'jour'.
+  String _precision(DatePartielle d) =>
+      d.mois == null ? 'annee' : (d.jour == null ? 'mois' : 'jour');
 
   DateTime _dateFromPartielle(DatePartielle date) {
     return DateTime(date.annee, date.mois ?? 1, date.jour ?? 1);
@@ -166,6 +180,13 @@ class TimelineService {
       description: json['description'] as String? ?? '',
       type: _typeFromApi[json['type']] ?? TimelineEventType.custom,
       eventDate: _parsePartialDate(json['date'] as String),
+      metadata: {
+        'precision': switch ((json['date'] as String).length) {
+          4 => 'annee',
+          7 => 'mois',
+          _ => 'jour',
+        },
+      },
       createdAt: DateTime.parse(json['createdAt'] as String),
       updatedAt: json['updatedAt'] != null ? DateTime.parse(json['updatedAt'] as String) : null,
       // creatorId est nullable côté API (SetNull si le créateur est supprimé).
@@ -225,7 +246,8 @@ class TimelineService {
   }
 
   /// Mettre à jour un événement
-  Future<bool> updateEvent(String eventId, {
+  Future<bool> updateEvent(
+    String eventId, {
     String? title,
     String? description,
     TimelineEventType? type,
@@ -389,22 +411,25 @@ class TimelineService {
     return _events.where((event) {
       if (filter.eventTypes != null && !filter.eventTypes!.contains(event.type)) return false;
       if (filter.participantIds != null &&
-          !filter.participantIds!.any((id) => event.participantIds.contains(id))) return false;
+          !filter.participantIds!.any((id) => event.participantIds.contains(id)))
+        return false;
       if (filter.startDate != null && event.eventDate.isBefore(filter.startDate!)) return false;
       if (filter.endDate != null && event.eventDate.isAfter(filter.endDate!)) return false;
-      if (filter.importanceLevels != null &&
-          !filter.importanceLevels!.contains(event.importance)) return false;
+      if (filter.importanceLevels != null && !filter.importanceLevels!.contains(event.importance))
+        return false;
       if (filter.tags != null && !filter.tags!.any((tag) => event.tags.contains(tag))) return false;
       if (filter.location != null &&
-          event.location?.toLowerCase().contains(filter.location!.toLowerCase()) != true) return false;
+          event.location?.toLowerCase().contains(filter.location!.toLowerCase()) != true)
+        return false;
       if (filter.withMediaOnly == true && event.mediaUrls.isEmpty) return false;
       return true;
     }).toList();
   }
 
   List<TimelineEvent> getEventsByPerson(String personId) {
-    return _events.where((event) =>
-        event.participantIds.contains(personId) || event.creatorId == personId).toList();
+    return _events
+        .where((event) => event.participantIds.contains(personId) || event.creatorId == personId)
+        .toList();
   }
 
   List<TimelineEvent> getEventsByType(TimelineEventType type) {
@@ -418,16 +443,24 @@ class TimelineService {
 
   List<TimelineEvent> getUpcomingEvents({int days = 30}) {
     final futureDate = DateTime.now().add(Duration(days: days));
-    return _events.where((event) =>
-        event.eventDate.isAfter(DateTime.now()) && event.eventDate.isBefore(futureDate)).toList();
+    return _events
+        .where(
+          (event) =>
+              event.eventDate.isAfter(DateTime.now()) && event.eventDate.isBefore(futureDate),
+        )
+        .toList();
   }
 
   List<TimelineEvent> getTodayEvents() {
     final now = DateTime.now();
-    return _events.where((event) =>
-        event.eventDate.year == now.year &&
-        event.eventDate.month == now.month &&
-        event.eventDate.day == now.day).toList();
+    return _events
+        .where(
+          (event) =>
+              event.eventDate.year == now.year &&
+              event.eventDate.month == now.month &&
+              event.eventDate.day == now.day,
+        )
+        .toList();
   }
 
   Map<String, dynamic> getTimelineStats() {
