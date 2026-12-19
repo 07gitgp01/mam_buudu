@@ -21,9 +21,8 @@ import '../services/auth_local_service.dart';
 import '../stories/family_stories_screen.dart';
 import '../theme/mb_theme.dart';
 import '../widgets/family_profile_screen.dart';
-import '../widgets/modern_home_screen.dart';
-import '../widgets/modern_search_screen.dart';
 import '../screens/notifications_screen.dart';
+import '../screens/membres_screen.dart';
 import '../screens/more/change_password_screen.dart';
 
 /// Navigation principale (maquette) : 5 onglets en bas de l'écran,
@@ -94,11 +93,6 @@ class _MainShellState extends State<MainShell> {
     if (mounted) setState(() => _refreshToken++);
   }
 
-  Widget _withAppBar(String title, Widget body) => Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: body,
-      );
-
   Future<void> _logout() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -133,7 +127,7 @@ class _MainShellState extends State<MainShell> {
             openStories: () => _select(2),
             openEvents: () => _select(3),
             openMore: () => _select(4),
-            openMembers: () => _push(_withAppBar('Membres', const ModernHomeScreen())),
+            openMembers: () => _push(const MembresScreen()),
             addMember: () => _push(const PersonFormScreen()),
             addUnion: () => _push(const UnionFormScreen()),
             invite: () => _push(const InviteScreen()),
@@ -156,10 +150,8 @@ class _MainShellState extends State<MainShell> {
           onNotifications: () => _push(const NotificationsScreen()),
           onChangePassword: () => _push(const ChangePasswordScreen()),
           famille: [
-            MoreEntry(Icons.groups_rounded, 'Membres', 'Toutes les personnes de l\'arbre',
-                () => _push(_withAppBar('Membres', const ModernHomeScreen()))),
-            MoreEntry(Icons.search_rounded, 'Rechercher', 'Trouver un membre par nom, lieu, date',
-                () => _push(const ModernSearchScreen())),
+            MoreEntry(Icons.groups_rounded, 'Membres', 'Chercher par nom, lieu ou année',
+                () => _push(const MembresScreen())),
             MoreEntry(Icons.photo_library_rounded, 'Galerie', 'Toutes les photos de la famille',
                 () => _push(const GalerieScreen())),
             MoreEntry(Icons.history_rounded, 'Historique', 'Journal des activités de la famille',
