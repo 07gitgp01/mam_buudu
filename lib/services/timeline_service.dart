@@ -223,13 +223,16 @@ class TimelineService {
     TimelineEventImportance importance = TimelineEventImportance.medium,
     TimelineEventVisibility visibility = TimelineEventVisibility.public,
     DateTime? endDate,
+    // Date partielle au format de l'API (YYYY, YYYY-MM ou YYYY-MM-DD) :
+    // prioritaire sur eventDate quand le jour ou le mois est inconnu.
+    String? apiDate,
   }) async {
     try {
       final response = await ApiService.post('/api/timeline', {
         'titre': title,
         'description': description,
         'type': _typeToApi[type] ?? 'autre',
-        'date': _formatApiDate(eventDate),
+        'date': apiDate ?? _formatApiDate(eventDate),
         if (location != null && location.isNotEmpty) 'personne': location,
       });
       if (response.statusCode != 201) return null;
@@ -264,6 +267,7 @@ class TimelineService {
     String? icon,
     TimelineEventImportance? importance,
     TimelineEventVisibility? visibility,
+    String? apiDate,
   }) async {
     try {
       final index = _events.indexWhere((e) => e.id == eventId);
@@ -274,7 +278,7 @@ class TimelineService {
         'titre': title ?? existing.title,
         'description': description ?? existing.description,
         'type': _typeToApi[type ?? existing.type] ?? 'autre',
-        'date': _formatApiDate(eventDate ?? existing.eventDate),
+        'date': apiDate ?? _formatApiDate(eventDate ?? existing.eventDate),
         if ((location ?? existing.location) != null) 'personne': location ?? existing.location,
       });
       if (response.statusCode != 200) return false;

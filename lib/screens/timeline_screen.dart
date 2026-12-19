@@ -2,12 +2,15 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 import '../theme/family_connect_theme.dart';
 import '../models/timeline_event.dart';
 import '../services/timeline_service.dart';
 import '../theme/mb_theme.dart';
 import '../widgets/mb/mb_components.dart';
+import '../widgets/mb/choix_personne.dart';
+import '../widgets/date_partielle_picker.dart';
+import '../models/date_partielle.dart';
+import '../database/personne_repository.dart';
 import 'package:intl/intl.dart';
 
 /// Les catégories proposées en filtre (maquette : puces horizontales).
@@ -616,7 +619,11 @@ class _Mini extends StatelessWidget {
   }
 }
 
-/// Écran de création d'événement
+/// Création ou modification d'un événement de la famille.
+///
+/// Seuls les champs que l'API garde sont proposés : titre, type, date
+/// (année seule, année et mois, ou date complète), personne concernée
+/// et description.
 class CreateEventScreen extends StatefulWidget {
   final TimelineEvent? event; // Pour l'édition
 
@@ -626,701 +633,246 @@ class CreateEventScreen extends StatefulWidget {
   State<CreateEventScreen> createState() => _CreateEventScreenState();
 }
 
+class _TypeEvenement {
+  final TimelineEventType type;
+  final String libelle;
+  final IconData icone;
+  const _TypeEvenement(this.type, this.libelle, this.icone);
+}
+
 class _CreateEventScreenState extends State<CreateEventScreen> {
-  final TimelineService _timelineService = TimelineService();
-  final _titleController = TextEditingController();
-  final _descriptionController = TextEditingController();
-  final _locationController = TextEditingController();
-  final _tagsController = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+  final _titreCtrl = TextEditingController();
+  final _descriptionCtrl = TextEditingController();
+  final _personneCtrl = TextEditingController();
 
-  TimelineEventType _selectedType = TimelineEventType.custom;
-  TimelineEventImportance _selectedImportance = TimelineEventImportance.medium;
-  TimelineEventVisibility _selectedVisibility = TimelineEventVisibility.public;
-  DateTime _selectedDate = DateTime.now();
-  DateTime? _selectedEndDate;
-  List<String> _selectedMedia = [];
-  List<String> _selectedTags = [];
+  TimelineEventType _type = TimelineEventType.custom;
+  DatePartielle? _date;
+  bool _enregistrement = false;
 
-  bool _isLoading = false;
+  // Les six types que l'API connaît.
+  static const _types = [
+    _TypeEvenement(TimelineEventType.birth, 'Naissance', Icons.child_friendly_outlined),
+    _TypeEvenement(TimelineEventType.marriage, 'Mariage', Icons.favorite_border_rounded),
+    _TypeEvenement(TimelineEventType.death, 'Décès', Icons.local_florist_outlined),
+    _TypeEvenement(TimelineEventType.achievement, 'Réussite', Icons.emoji_events_outlined),
+    _TypeEvenement(TimelineEventType.travel, 'Voyage', Icons.flight_takeoff_rounded),
+    _TypeEvenement(TimelineEventType.custom, 'Autre', Icons.auto_awesome_outlined),
+  ];
+
+  bool get _edition => widget.event != null;
 
   @override
   void initState() {
     super.initState();
-    if (widget.event != null) {
-      _initializeFromEvent();
+    final e = widget.event;
+    if (e != null) {
+      _titreCtrl.text = e.title;
+      _descriptionCtrl.text = e.description;
+      _personneCtrl.text = e.location ?? '';
+      _type = _types.any((t) => t.type == e.type) ? e.type : _typeProche(e.type);
+      final precision = e.metadata['precision'];
+      _date = DatePartielle(
+        annee: e.eventDate.year,
+        mois: precision == 'annee' ? null : e.eventDate.month,
+        jour: precision == 'jour' || precision == null ? e.eventDate.day : null,
+      );
+    } else {
+      final now = DateTime.now();
+      _date = DatePartielle(annee: now.year, mois: now.month, jour: now.day);
     }
   }
 
-  void _initializeFromEvent() {
-    final event = widget.event!;
-    _titleController.text = event.title;
-    _descriptionController.text = event.description;
-    _locationController.text = event.location ?? '';
-    _selectedType = event.type;
-    _selectedImportance = event.importance;
-    _selectedVisibility = event.visibility;
-    _selectedDate = event.eventDate;
-    _selectedEndDate = event.endDate;
-    _selectedMedia = List.from(event.mediaUrls);
-    _selectedTags = List.from(event.tags);
+  // Types mobiles hérités, ramenés à ceux de l'API.
+  TimelineEventType _typeProche(TimelineEventType t) => switch (t) {
+    TimelineEventType.graduation || TimelineEventType.career => TimelineEventType.achievement,
+    _ => TimelineEventType.custom,
+  };
+
+  @override
+  void dispose() {
+    _titreCtrl.dispose();
+    _descriptionCtrl.dispose();
+    _personneCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _choisirDansArbre() async {
+    final personnes = await PersonneRepository().getAll();
+    if (!mounted) return;
+    final p = await choisirPersonne(context, personnes: personnes, titre: 'Qui est concerné ?');
+    if (p != null) setState(() => _personneCtrl.text = p.nomComplet);
+  }
+
+  Future<void> _enregistrer() async {
+    FocusScope.of(context).unfocus();
+    if (!_formKey.currentState!.validate()) return;
+    final date = _date;
+    if (date == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Indiquez au moins l\'année de l\'événement.')));
+      return;
+    }
+    setState(() => _enregistrement = true);
+    final service = TimelineService();
+    final eventDate = DateTime(date.annee, date.mois ?? 1, date.jour ?? 1);
+    final personne = _personneCtrl.text.trim();
+    bool ok;
+    if (_edition) {
+      ok = await service.updateEvent(
+        widget.event!.id,
+        title: _titreCtrl.text.trim(),
+        description: _descriptionCtrl.text.trim(),
+        type: _type,
+        eventDate: eventDate,
+        apiDate: date.toStorage(),
+        location: personne,
+      );
+    } else {
+      ok =
+          await service.createEvent(
+            title: _titreCtrl.text.trim(),
+            description: _descriptionCtrl.text.trim(),
+            type: _type,
+            eventDate: eventDate,
+            apiDate: date.toStorage(),
+            location: personne.isEmpty ? null : personne,
+          ) !=
+          null;
+    }
+    if (!mounted) return;
+    setState(() => _enregistrement = false);
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enregistrement impossible. Vérifiez votre connexion.'),
+          backgroundColor: MBColors.error,
+        ),
+      );
+      return;
+    }
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(_edition ? 'Événement mis à jour' : 'Événement ajouté')));
+    Navigator.pop(context, true);
   }
 
   @override
   Widget build(BuildContext context) {
+    final c = context.mb;
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      appBar: AppBar(
-        title: Text(widget.event != null ? 'Modifier l\'événement' : 'Créer un événement'),
-        backgroundColor: Theme.of(context).colorScheme.surfaceVariant,
-        elevation: 0,
-        actions: [
-          if (_isLoading)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-            )
-          else
-            TextButton(
-              onPressed: _saveEvent,
-              child: Text(
-                'Enregistrer',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.primary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      backgroundColor: c.bgApp,
+      appBar: AppBar(title: Text(_edition ? 'Modifier l\'événement' : 'Nouvel événement')),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(MBSpace.page, MBSpace.sm, MBSpace.page, MBSpace.xxl),
           children: [
-            // Type d'événement
-            _buildSectionTitle('Type d\'événement'),
-            _buildEventTypeSelector(),
-
-            const SizedBox(height: 24),
-
-            // Informations de base
-            _buildSectionTitle('Informations'),
-            _buildTextField(controller: _titleController, label: 'Titre', required: true),
-            const SizedBox(height: 16),
-            _buildTextField(controller: _descriptionController, label: 'Description', maxLines: 3),
-            const SizedBox(height: 16),
-            _buildTextField(
-              // L'API ne stocke pas de lieu pour un événement timeline, seulement
-              // la personne concernée (champ "personne") — ce champ est réutilisé ici.
-              controller: _locationController,
-              label: 'Personne concernée',
-              icon: Icons.person,
-            ),
-
-            const SizedBox(height: 24),
-
-            // Dates
-            _buildSectionTitle('Dates'),
-            _buildDateSelector(),
-
-            const SizedBox(height: 24),
-
-            // Importance et visibilité
-            _buildSectionTitle('Paramètres'),
-            _buildImportanceSelector(),
-            const SizedBox(height: 16),
-            _buildVisibilitySelector(),
-
-            // Médias et Tags retirés du formulaire : l'API /api/timeline ne
-            // stocke ni médias ni tags pour un événement, ils seraient donc
-            // perdus après le prochain rechargement depuis le serveur.
-            const SizedBox(height: 32),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSectionTitle(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Text(
-        title,
-        style: FamilyConnectTheme.h4.copyWith(color: Theme.of(context).colorScheme.onSurface),
-      ),
-    );
-  }
-
-  Widget _buildEventTypeSelector() {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: TimelineEventType.values.map((type) {
-        final isSelected = _selectedType == type;
-        return GestureDetector(
-          onTap: () => setState(() => _selectedType = type),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? Theme.of(context).colorScheme.primary
-                  : Theme.of(context).colorScheme.surfaceVariant,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: isSelected
-                    ? Theme.of(context).colorScheme.primary
-                    : Theme.of(context).colorScheme.outline.withValues(alpha: 0.3),
-              ),
-            ),
-            child: Text(
-              _getEventTypeLabel(type),
-              style: FamilyConnectTheme.bodySmall.copyWith(
-                color: isSelected
-                    ? Theme.of(context).colorScheme.onPrimary
-                    : Theme.of(context).colorScheme.onSurfaceVariant,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-              ),
-            ),
-          ),
-        );
-      }).toList(),
-    );
-  }
-
-  Widget _buildTextField({
-    required TextEditingController controller,
-    required String label,
-    IconData? icon,
-    bool required = false,
-    int maxLines = 1,
-  }) {
-    return TextField(
-      controller: controller,
-      maxLines: maxLines,
-      decoration: InputDecoration(
-        labelText: label + (required ? ' *' : ''),
-        prefixIcon: icon != null ? Icon(icon) : null,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(
-            color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.3),
-          ),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Theme.of(context).colorScheme.primary),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDateSelector() {
-    return Column(
-      children: [
-        // Date de début
-        ListTile(
-          leading: const Icon(Icons.calendar_today),
-          title: const Text('Date de l\'événement'),
-          subtitle: Text(_formatDate(_selectedDate)),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _selectStartDate,
-        ),
-
-        // Date de fin (optionnelle)
-        ListTile(
-          leading: const Icon(Icons.event),
-          title: const Text('Date de fin (optionnel)'),
-          subtitle: Text(_selectedEndDate != null ? _formatDate(_selectedEndDate!) : 'Non définie'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _selectEndDate,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildImportanceSelector() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Importance',
-          style: FamilyConnectTheme.bodyMedium.copyWith(
-            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: TimelineEventImportance.values.map((importance) {
-            final isSelected = _selectedImportance == importance;
-            return Expanded(
-              child: GestureDetector(
-                onTap: () => setState(() => _selectedImportance = importance),
-                child: Container(
-                  margin: const EdgeInsets.only(right: 8),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? _getImportanceColor(importance)
-                        : Theme.of(context).colorScheme.surfaceVariant,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: isSelected
-                          ? _getImportanceColor(importance)
-                          : Theme.of(context).colorScheme.outline.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Text(
-                    _getImportanceLabel(importance),
-                    style: FamilyConnectTheme.bodySmall.copyWith(
-                      color: isSelected
-                          ? Colors.white
-                          : Theme.of(context).colorScheme.onSurfaceVariant,
-                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildVisibilitySelector() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Visibilité',
-          style: FamilyConnectTheme.bodyMedium.copyWith(
-            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: TimelineEventVisibility.values.map((visibility) {
-            final isSelected = _selectedVisibility == visibility;
-            return Expanded(
-              child: GestureDetector(
-                onTap: () => setState(() => _selectedVisibility = visibility),
-                child: Container(
-                  margin: const EdgeInsets.only(right: 8),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? Theme.of(context).colorScheme.primary
-                        : Theme.of(context).colorScheme.surfaceVariant,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: isSelected
-                          ? Theme.of(context).colorScheme.primary
-                          : Theme.of(context).colorScheme.outline.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Text(
-                    _getVisibilityLabel(visibility),
-                    style: FamilyConnectTheme.bodySmall.copyWith(
-                      color: isSelected
-                          ? Colors.white
-                          : Theme.of(context).colorScheme.onSurfaceVariant,
-                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildMediaSection() {
-    return Column(
-      children: [
-        // Médias existants
-        if (_selectedMedia.isNotEmpty)
-          Container(
-            height: 100,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              itemCount: _selectedMedia.length,
-              itemBuilder: (context, index) {
-                final mediaUrl = _selectedMedia[index];
-                return Container(
-                  width: 80,
-                  height: 80,
-                  margin: const EdgeInsets.only(right: 8),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    color: Theme.of(context).colorScheme.surfaceVariant,
-                  ),
-                  child: Stack(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: _buildMediaWidget(mediaUrl),
-                      ),
-                      Positioned(
-                        top: 4,
-                        right: 4,
-                        child: GestureDetector(
-                          onTap: () => setState(() => _selectedMedia.removeAt(index)),
-                          child: Container(
-                            width: 20,
-                            height: 20,
-                            decoration: BoxDecoration(color: Colors.red, shape: BoxShape.circle),
-                            child: const Icon(Icons.close, color: Colors.white, size: 12),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-
-        const SizedBox(height: 12),
-
-        // Bouton d'ajout
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _addPhotoFromCamera,
-                icon: const Icon(Icons.camera_alt),
-                label: const Text('Photo'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _addPhotoFromGallery,
-                icon: const Icon(Icons.photo_library),
-                label: const Text('Galerie'),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildTagsSection() {
-    return Column(
-      children: [
-        // Tags existants
-        if (_selectedTags.isNotEmpty)
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: _selectedTags.map((tag) {
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+            MBFormSection(
+              icon: Icons.category_outlined,
+              title: 'Type',
+              children: [
+                Wrap(
+                  spacing: MBSpace.sm,
+                  runSpacing: MBSpace.sm,
                   children: [
-                    Text(
-                      '#$tag',
-                      style: FamilyConnectTheme.bodySmall.copyWith(
-                        color: Theme.of(context).colorScheme.primary,
+                    for (final t in _types)
+                      ChoiceChip(
+                        avatar: Icon(
+                          t.icone,
+                          size: 18,
+                          color: _type == t.type ? Colors.white : MBColors.textSecondary,
+                        ),
+                        label: Text(t.libelle),
+                        selected: _type == t.type,
+                        showCheckmark: false,
+                        onSelected: (_) => setState(() => _type = t.type),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    GestureDetector(
-                      onTap: () => setState(() => _selectedTags.remove(tag)),
-                      child: Icon(
-                        Icons.close,
-                        size: 12,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
                   ],
                 ),
-              );
-            }).toList(),
-          ),
-
-        const SizedBox(height: 12),
-
-        // Champ d'ajout de tags
-        TextField(
-          controller: _tagsController,
-          decoration: InputDecoration(
-            labelText: 'Ajouter un tag',
-            prefixText: '#',
-            suffixIcon: IconButton(onPressed: _addTag, icon: const Icon(Icons.add)),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-          onSubmitted: (_) => _addTag(),
+              ],
+            ),
+            const SizedBox(height: MBSpace.lg),
+            MBFormSection(
+              icon: Icons.edit_note_rounded,
+              title: 'L\'événement',
+              children: [
+                TextFormField(
+                  controller: _titreCtrl,
+                  textCapitalization: TextCapitalization.sentences,
+                  maxLength: 200,
+                  decoration: const InputDecoration(
+                    labelText: 'Titre',
+                    hintText: 'Ex : Baptême d\'Awa, réunion de famille…',
+                    counterText: '',
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Le titre est requis' : null,
+                ),
+                const SizedBox(height: MBSpace.md),
+                DatePartiellePicker(
+                  initialValue: _date,
+                  hintText: 'Date',
+                  requis: true,
+                  onChanged: (d) => setState(() => _date = d),
+                ),
+                const SizedBox(height: MBSpace.md),
+                TextFormField(
+                  controller: _personneCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: InputDecoration(
+                    labelText: 'Personne concernée',
+                    helperText: 'Facultatif',
+                    prefixIcon: const Icon(Icons.person_outline_rounded),
+                    suffixIcon: IconButton(
+                      tooltip: 'Choisir dans l\'arbre',
+                      icon: Icon(Icons.account_tree_outlined, color: c.primary),
+                      onPressed: _choisirDansArbre,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: MBSpace.lg),
+            MBFormSection(
+              icon: Icons.notes_rounded,
+              title: 'Description',
+              subtitle: 'Facultatif',
+              children: [
+                TextFormField(
+                  controller: _descriptionCtrl,
+                  minLines: 3,
+                  maxLines: 8,
+                  maxLength: 1000,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(hintText: 'Ce qui s\'est passé, qui était là…'),
+                ),
+              ],
+            ),
+          ],
         ),
-      ],
-    );
-  }
-
-  Widget _buildMediaWidget(String mediaUrl) {
-    if (mediaUrl.startsWith('http')) {
-      return Image.network(
-        mediaUrl,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) {
-          return Container(
-            color: Theme.of(context).colorScheme.surfaceVariant,
-            child: Icon(Icons.broken_image, color: Theme.of(context).colorScheme.onSurfaceVariant),
-          );
-        },
-      );
-    } else {
-      return Image.file(
-        File(mediaUrl),
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) {
-          return Container(
-            color: Theme.of(context).colorScheme.surfaceVariant,
-            child: Icon(Icons.broken_image, color: Theme.of(context).colorScheme.onSurfaceVariant),
-          );
-        },
-      );
-    }
-  }
-
-  Future<void> _selectStartDate() async {
-    final date = await showDatePicker(
-      context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime(1900),
-      lastDate: DateTime.now().add(const Duration(days: 365 * 10)),
-    );
-
-    if (date != null) {
-      setState(() {
-        _selectedDate = date;
-      });
-    }
-  }
-
-  Future<void> _selectEndDate() async {
-    final date = await showDatePicker(
-      context: context,
-      initialDate: _selectedEndDate ?? _selectedDate,
-      firstDate: _selectedDate,
-      lastDate: DateTime.now().add(const Duration(days: 365 * 10)),
-    );
-
-    if (date != null) {
-      setState(() {
-        _selectedEndDate = date;
-      });
-    }
-  }
-
-  Future<void> _addPhotoFromCamera() async {
-    try {
-      final picker = ImagePicker();
-      final XFile? photo = await picker.pickImage(
-        source: ImageSource.camera,
-        maxWidth: 1080,
-        maxHeight: 1920,
-        imageQuality: 85,
-      );
-
-      if (photo != null) {
-        setState(() {
-          _selectedMedia.add(photo.path);
-        });
-      }
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erreur: $e')));
-    }
-  }
-
-  Future<void> _addPhotoFromGallery() async {
-    try {
-      final picker = ImagePicker();
-      final XFile? photo = await picker.pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1080,
-        maxHeight: 1920,
-        imageQuality: 85,
-      );
-
-      if (photo != null) {
-        setState(() {
-          _selectedMedia.add(photo.path);
-        });
-      }
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erreur: $e')));
-    }
-  }
-
-  void _addTag() {
-    final tag = _tagsController.text.trim();
-    if (tag.isNotEmpty && !_selectedTags.contains(tag)) {
-      setState(() {
-        _selectedTags.add(tag);
-        _tagsController.clear();
-      });
-    }
-  }
-
-  Future<void> _saveEvent() async {
-    if (_titleController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Le titre est obligatoire'), backgroundColor: Colors.orange),
-      );
-      return;
-    }
-
-    setState(() {
-      _isLoading = true;
-    });
-
-    try {
-      bool success;
-
-      if (widget.event != null) {
-        // Mise à jour
-        success = await _timelineService.updateEvent(
-          widget.event!.id,
-          title: _titleController.text.trim(),
-          description: _descriptionController.text.trim(),
-          type: _selectedType,
-          eventDate: _selectedDate,
-          endDate: _selectedEndDate,
-          location: _locationController.text.trim().isEmpty
-              ? null
-              : _locationController.text.trim(),
-          mediaUrls: _selectedMedia,
-          tags: _selectedTags,
-          importance: _selectedImportance,
-          visibility: _selectedVisibility,
-        );
-      } else {
-        // Création
-        final event = await _timelineService.createEvent(
-          title: _titleController.text.trim(),
-          description: _descriptionController.text.trim(),
-          type: _selectedType,
-          eventDate: _selectedDate,
-          endDate: _selectedEndDate,
-          location: _locationController.text.trim().isEmpty
-              ? null
-              : _locationController.text.trim(),
-          mediaUrls: _selectedMedia,
-          tags: _selectedTags,
-          importance: _selectedImportance,
-          visibility: _selectedVisibility,
-        );
-        success = event != null;
-      }
-
-      if (success && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(widget.event != null ? 'Événement mis à jour !' : 'Événement créé !'),
-            backgroundColor: Colors.green,
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(MBSpace.page, MBSpace.md, MBSpace.page, MBSpace.md),
+          decoration: const BoxDecoration(
+            color: MBColors.surface,
+            border: Border(top: BorderSide(color: MBColors.borderLight)),
           ),
-        );
-        Navigator.pop(context);
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Erreur: $e'), backgroundColor: Colors.red));
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
-    }
-  }
-
-  String _formatDate(DateTime date) {
-    return '${date.day}/${date.month}/${date.year}';
-  }
-
-  String _getEventTypeLabel(TimelineEventType type) {
-    switch (type) {
-      case TimelineEventType.birth:
-        return 'Naissance';
-      case TimelineEventType.marriage:
-        return 'Mariage';
-      case TimelineEventType.death:
-        return 'Décès';
-      case TimelineEventType.anniversary:
-        return 'Anniversaire';
-      case TimelineEventType.graduation:
-        return 'Diplôme';
-      case TimelineEventType.career:
-        return 'Carrière';
-      case TimelineEventType.travel:
-        return 'Voyage';
-      case TimelineEventType.achievement:
-        return 'Réussite';
-      case TimelineEventType.familyGathering:
-        return 'Réunion';
-      case TimelineEventType.custom:
-        return 'Personnalisé';
-    }
-  }
-
-  String _getImportanceLabel(TimelineEventImportance importance) {
-    switch (importance) {
-      case TimelineEventImportance.low:
-        return 'Faible';
-      case TimelineEventImportance.medium:
-        return 'Moyenne';
-      case TimelineEventImportance.high:
-        return 'Haute';
-      case TimelineEventImportance.critical:
-        return 'Critique';
-    }
-  }
-
-  String _getVisibilityLabel(TimelineEventVisibility visibility) {
-    switch (visibility) {
-      case TimelineEventVisibility.public:
-        return 'Public';
-      case TimelineEventVisibility.private:
-        return 'Privé';
-      case TimelineEventVisibility.custom:
-        return 'Personnalisé';
-    }
-  }
-
-  Color _getImportanceColor(TimelineEventImportance importance) {
-    switch (importance) {
-      case TimelineEventImportance.low:
-        return Colors.grey;
-      case TimelineEventImportance.medium:
-        return Colors.blue;
-      case TimelineEventImportance.high:
-        return Colors.orange;
-      case TimelineEventImportance.critical:
-        return Colors.red;
-    }
-  }
-
-  @override
-  void dispose() {
-    _titleController.dispose();
-    _descriptionController.dispose();
-    _locationController.dispose();
-    _tagsController.dispose();
-    super.dispose();
+          child: FilledButton.icon(
+            onPressed: _enregistrement ? null : _enregistrer,
+            icon: _enregistrement
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Icon(Icons.check_rounded),
+            label: Text(_edition ? 'Enregistrer' : 'Ajouter l\'événement'),
+          ),
+        ),
+      ),
+    );
   }
 }
 

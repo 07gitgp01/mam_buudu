@@ -17,7 +17,16 @@ class DatePartiellePicker extends StatefulWidget {
   /// Libellé affiché au-dessus des champs (« Date de naissance »).
   final String? hintText;
 
-  const DatePartiellePicker({super.key, this.initialValue, required this.onChanged, this.hintText});
+  /// Vrai quand l'année est obligatoire (un événement, par exemple).
+  final bool requis;
+
+  const DatePartiellePicker({
+    super.key,
+    this.initialValue,
+    required this.onChanged,
+    this.hintText,
+    this.requis = false,
+  });
 
   @override
   State<DatePartiellePicker> createState() => _DatePartiellePickerState();
@@ -37,6 +46,22 @@ class _DatePartiellePickerState extends State<DatePartiellePicker> {
     'octobre',
     'novembre',
     'décembre',
+  ];
+
+  // Abréviations usuelles, pour le champ fermé.
+  static const _moisCourt = [
+    'janv.',
+    'févr.',
+    'mars',
+    'avr.',
+    'mai',
+    'juin',
+    'juil.',
+    'août',
+    'sept.',
+    'oct.',
+    'nov.',
+    'déc.',
   ];
 
   late final TextEditingController _annee = TextEditingController(
@@ -114,7 +139,7 @@ class _DatePartiellePickerState extends State<DatePartiellePicker> {
         Row(
           children: [
             Expanded(child: Text(widget.hintText ?? 'Date', style: MBText.title)),
-            Text('Facultatif', style: MBText.bodySmall),
+            Text(widget.requis ? 'Au moins l\'année' : 'Facultatif', style: MBText.bodySmall),
             if (!vide)
               TextButton(
                 onPressed: _effacer,
@@ -157,6 +182,10 @@ class _DatePartiellePickerState extends State<DatePartiellePicker> {
                 key: ValueKey('mois-$_moisChoisi'),
                 isExpanded: true,
                 decoration: deco('Mois'),
+                selectedItemBuilder: (_) => [
+                  const Text('—'),
+                  for (var m = 1; m <= 12; m++) Text(_moisCourt[m - 1]),
+                ],
                 items: [
                   const DropdownMenuItem(value: null, child: Text('—')),
                   for (var m = 1; m <= 12; m++)
@@ -189,7 +218,10 @@ class _DatePartiellePickerState extends State<DatePartiellePicker> {
         ),
         const SizedBox(height: 6),
         Text(
-          aide ?? 'Laissez vide si elle est inconnue, ou indiquez seulement l\'année.',
+          aide ??
+              (widget.requis
+                  ? 'Le jour et le mois sont facultatifs.'
+                  : 'Laissez vide si elle est inconnue, ou indiquez seulement l\'année.'),
           style: MBText.bodySmall.copyWith(
             fontSize: 11,
             color: aide != null ? MBColors.terre : MBColors.textSecondary,
