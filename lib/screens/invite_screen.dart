@@ -165,9 +165,15 @@ class _InviteScreenState extends State<InviteScreen> {
                           children: [
                             Text('CODE FAMILLE', style: MBText.overline.copyWith(color: c.primary)),
                             const SizedBox(height: 2),
-                            SelectableText(
-                              _familleCode!,
-                              style: MBText.h1.copyWith(letterSpacing: 2, color: c.primaryDark),
+                            // Le code tient sur une ligne, même long.
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: SelectableText(
+                                _familleCode!,
+                                maxLines: 1,
+                                style: MBText.h1.copyWith(letterSpacing: 2, color: c.primaryDark),
+                              ),
                             ),
                           ],
                         ),

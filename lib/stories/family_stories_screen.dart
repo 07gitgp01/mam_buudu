@@ -538,8 +538,11 @@ class _CarteStory extends StatelessWidget {
                   : MBText.h3.copyWith(fontWeight: FontWeight.w500, fontSize: 15),
             ),
           ],
-          const SizedBox(height: 12),
-          _Media(story: story),
+          // Récit écrit (sans média, possible depuis le web) : pas de lecteur.
+          if (story.mediaType != StoryMediaType.text && story.mediaUrl.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _Media(story: story),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [
