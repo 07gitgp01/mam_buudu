@@ -1,512 +1,264 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import '../theme/mb_theme.dart';
+import '../widgets/mb/mb_components.dart';
 
-class LandingScreen extends StatefulWidget {
+/// Écran de bienvenue avant connexion (maquette « Onboarding ») :
+/// logo, promesse, illustration, trois atouts, puis les deux entrées
+/// (créer un arbre, rejoindre sa famille).
+class LandingScreen extends StatelessWidget {
   const LandingScreen({super.key});
 
   @override
-  State<LandingScreen> createState() => _LandingScreenState();
-}
-
-class _LandingScreenState extends State<LandingScreen> {
-  int _selectedGenerations = 5;
-  final ScrollController _scrollController = ScrollController();
-
-  Widget _buildActionButtons() {
-    return Column(
-      children: [
-        // Bouton principal - Connexion
-        Container(
-          width: double.infinity,
-          height: 56,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(50),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF2E7D32).withOpacity(0.3),
-                blurRadius: 20,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: ElevatedButton(
-            onPressed: () {
-              Navigator.of(context).pushNamed('/login');
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2E7D32),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(50),
-              ),
-              elevation: 0,
-              shadowColor: Colors.transparent,
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.person_outline, size: 18),
-                const SizedBox(width: 6),
-                Text(
-                  'Se connecter',
-                  style: GoogleFonts.lato(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        
-        const SizedBox(height: 16),
-        
-        // Bouton secondaire - Inscription
-        Container(
-          width: double.infinity,
-          height: 56,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(50),
-            border: Border.all(
-              color: const Color(0xFF2E7D32),
-              width: 2,
-            ),
-          ),
-          child: OutlinedButton(
-            onPressed: () {
-              Navigator.of(context).pushNamed('/register');
-            },
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFF2E7D32),
-              side: const BorderSide(
-                color: Color(0xFF2E7D32),
-                width: 2,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(50),
-              ),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.person_add, size: 18),
-                const SizedBox(width: 6),
-                Text(
-                  'S\'inscrire',
-                  style: GoogleFonts.lato(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
+    final c = context.mb;
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFF87CEEB), // Bleu ciel
-              Color(0xFFE0F2FE), // Bleu très clair
-              Colors.white,
-            ],
-            stops: [0.0, 0.6, 1.0],
-          ),
-        ),
-        child: SafeArea(
-          child: SingleChildScrollView(
-            controller: _scrollController,
-            child: Column(
+      backgroundColor: c.bgApp,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(MBSpace.xl, MBSpace.lg, MBSpace.xl, MBSpace.xl),
+          children: [
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: MBPill(label: 'ESPACE FAMILIAL', icon: Icons.spa_outlined, dense: true),
+            ),
+            const SizedBox(height: MBSpace.lg),
+            const Center(child: MBLogo(size: 96)),
+            const SizedBox(height: MBSpace.md),
+            Text(
+              'Mam Buudu',
+              style: MBText.display.copyWith(fontSize: 32),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Honorez vos racines.\nRacontez votre histoire.',
+              style: MBText.h3.copyWith(color: c.primary),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: MBSpace.xl),
+            _Illustration(),
+            const SizedBox(height: MBSpace.lg),
+            const _Atout(
+              icon: Icons.account_tree_rounded,
+              titre: 'Arbre interactif',
+              texte: 'Les branches et les racines de la famille, génération après génération.',
+            ),
+            const SizedBox(height: MBSpace.sm),
+            const _Atout(
+              icon: Icons.mic_none_rounded,
+              titre: 'Récits des aînés',
+              texte: 'Enregistrez leur voix et leurs souvenirs avant qu\'ils ne se perdent.',
+              terre: true,
+            ),
+            const SizedBox(height: MBSpace.sm),
+            const _Atout(
+              icon: Icons.celebration_outlined,
+              titre: 'Grands moments',
+              texte: 'Naissances, mariages, réussites : la frise de la famille.',
+              terre: true,
+            ),
+            const SizedBox(height: MBSpace.xl),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(context).pushNamed('/register'),
+              icon: const Icon(Icons.park_outlined),
+              label: const Text('Créer l\'arbre de ma famille'),
+            ),
+            const SizedBox(height: MBSpace.md),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).pushNamed('/login'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: MBColors.terre,
+                backgroundColor: MBColors.terreSoft,
+                side: const BorderSide(color: MBColors.terreBg),
+              ),
+              icon: const Icon(Icons.key_rounded),
+              label: const Text('J\'ai déjà un code famille'),
+            ),
+            const SizedBox(height: MBSpace.xl),
+            Container(
+              padding: const EdgeInsets.all(MBSpace.lg),
+              decoration: BoxDecoration(
+                color: MBColors.terreSoft,
+                borderRadius: BorderRadius.circular(MBRadius.card),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.format_quote_rounded, color: MBColors.terre, size: 32),
+                  const SizedBox(width: MBSpace.md),
+                  Expanded(
+                    child: Text(
+                      'Celui qui ne sait pas d\'où il vient ne sait pas où il va.',
+                      style: MBText.body.copyWith(fontStyle: FontStyle.italic),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: MBSpace.lg),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // Hero Section avec ancien dégradé
-                Container(
-                  height: MediaQuery.of(context).size.height * 0.65,
-                  padding: const EdgeInsets.all(32.0),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      // Logo moderne
-                      Container(
-                        width: 120,
-                        height: 120,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFffffff), Color(0xFFf0f0f0)],
-                          ),
-                          borderRadius: BorderRadius.circular(30),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.2),
-                              blurRadius: 20,
-                              offset: const Offset(0, 10),
-                            ),
-                            BoxShadow(
-                              color: const Color(0xFF87CEEB).withOpacity(0.3),
-                              blurRadius: 30,
-                              offset: const Offset(0, 15),
-                            ),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.family_restroom,
-                          size: 60,
-                          color: Color(0xFF2E7D32),
-                        ),
-                      ),
-                      
-                      const SizedBox(height: 32),
-                      
-                      // Titre avec Google Fonts
-                      Text(
-                        'Mam Buudu',
-                        style: GoogleFonts.playfairDisplay(
-                          fontSize: 48,
-                          fontWeight: FontWeight.bold,
-                          color: const Color(0xFF1A237E),
-                          shadows: [
-                            Shadow(
-                              color: Colors.black.withOpacity(0.3),
-                              offset: const Offset(2, 2),
-                              blurRadius: 4,
-                            ),
-                          ],
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      
-                      const SizedBox(height: 8),
-                      
-                      Text(
-                        'Connectez-vous à vos racines',
-                        style: GoogleFonts.lato(
-                          fontSize: 18,
-                          color: const Color(0xFF424242),
-                          fontWeight: FontWeight.w300,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      
-                      const SizedBox(height: 40),
-                      
-                      // Boutons d'action modernes
-                      _buildActionButtons(),
-                    ],
-                  ),
-                ),
-                  
-                // Features Section moderne
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 32.0, vertical: 48.0),
-                  child: Column(
-                    children: [
-                      Text(
-                        'Fonctionnalités puissantes',
-                        style: GoogleFonts.playfairDisplay(
-                          fontSize: 32,
-                          fontWeight: FontWeight.bold,
-                          color: const Color(0xFF1A237E),
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 16),
-                      
-                      Text(
-                        'Tout ce dont vous avez besoin pour votre arbre généalogique',
-                        style: GoogleFonts.lato(
-                          fontSize: 16,
-                          color: const Color(0xFF424242),
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 40),
-                      
-                      // Cartes de fonctionnalités modernes
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          if (constraints.maxWidth > 800) {
-                            // Desktop layout
-                            return Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                              children: _buildModernFeatureCards().map((card) => Expanded(child: card)).toList(),
-                            );
-                          } else {
-                            // Mobile layout
-                            return Column(
-                              children: _buildModernFeatureCards(),
-                            );
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                  
-                // Generation Section
-                Container(
-                  padding: const EdgeInsets.all(32.0),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        const Color(0xFFF3E5F5), // Violet très clair
-                        const Color(0xFFE8F5E8), // Vert très clair
-                        Colors.white,
-                      ],
-                    ),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        'Visualisez votre héritage',
-                        style: GoogleFonts.playfairDisplay(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: const Color(0xFF1A237E),
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 12),
-                      
-                      Text(
-                        'Choisissez jusqu\'à combien de générations vous souhaitez explorer',
-                        style: GoogleFonts.lato(
-                          fontSize: 14,
-                          color: const Color(0xFF424242),
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 16),
-                      
-                      // Slider de générations
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 32.0),
-                        child: Column(
-                          children: [
-                            SliderTheme(
-                              data: SliderTheme.of(context).copyWith(
-                                activeTrackColor: const Color(0xFF2E7D32),
-                                inactiveTrackColor: const Color(0xFFE0E0E0),
-                                thumbColor: const Color(0xFF2E7D32),
-                                overlayColor: const Color(0xFF2E7D32).withOpacity(0.2),
-                                thumbShape: const RoundSliderThumbShape(
-                                  enabledThumbRadius: 12,
-                                ),
-                                trackHeight: 8,
-                              ),
-                              child: Slider(
-                                value: _selectedGenerations.toDouble(),
-                                min: 1,
-                                max: 10,
-                                divisions: 9,
-                                onChanged: (value) {
-                                  setState(() {
-                                    _selectedGenerations = value.round();
-                                  });
-                                },
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            
-                            // Aperçu texte
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 24,
-                                vertical: 12,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(20),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withOpacity(0.1),
-                                    blurRadius: 10,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: Text(
-                                'Afficher les $_selectedGenerations générations',
-                                style: GoogleFonts.lato(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w600,
-                                  color: const Color(0xFF2E7D32),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                
-                // Footer moderne
-                Container(
-                  padding: const EdgeInsets.all(32.0),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        const Color(0xFF1A237E).withOpacity(0.8),
-                        const Color(0xFF1A237E),
-                      ],
-                    ),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          Text(
-                            'Mentions légales',
-                            style: GoogleFonts.lato(
-                              color: Colors.white,
-                              fontSize: 14,
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                          Text(
-                            'Contact',
-                            style: GoogleFonts.lato(
-                              color: Colors.white,
-                              fontSize: 14,
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                          Text(
-                            'À propos',
-                            style: GoogleFonts.lato(
-                              color: Colors.white,
-                              fontSize: 14,
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      
-                      Text(
-                        'Mam Buudu © 2024 - Votre histoire familiale, préservée',
-                        style: GoogleFonts.lato(
-                          color: Colors.white,
-                          fontSize: 12,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
+                const Icon(Icons.lock_outline_rounded, size: 14, color: MBColors.textSecondary),
+                const SizedBox(width: 6),
+                Text('Privé, réservé à votre famille', style: MBText.bodySmall),
               ],
             ),
-          ),
+          ],
         ),
       ),
     );
   }
+}
 
-  List<Widget> _buildModernFeatureCards() {
-    final features = [
-      {
-        'icon': Icons.account_tree,
-        'title': 'Arbre interactif',
-        'description': 'Navigation fluide avec zoom et pan',
-        'color': const Color(0xFF2E7D32),
-        'bgColor': Colors.white,
-      },
-      {
-        'icon': Icons.photo_library,
-        'title': 'Photos & souvenirs',
-        'description': 'Gérez vos souvenirs familiaux',
-        'color': const Color(0xFF1976D2),
-        'bgColor': Colors.white,
-      },
-      {
-        'icon': Icons.people,
-        'title': 'Multi-utilisateurs',
-        'description': 'Chaque membre a son compte',
-        'color': const Color(0xFF7B1FA2),
-        'bgColor': Colors.white,
-      },
-    ];
-
-    return features.map((feature) {
-      return Container(
-        width: 200,
-        height: 250,
-        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: feature['bgColor'] as Color,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.1),
-              blurRadius: 20,
-              offset: const Offset(0, 10),
+/// Carte d'illustration : pas de photo embarquée, un dégradé de la
+/// palette avec l'arbre en filigrane.
+class _Illustration extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mb;
+    return MBCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(MBRadius.card)),
+            child: Container(
+              height: 150,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [c.primary, c.primaryDark, c.night],
+                ),
+              ),
+              child: Stack(
+                children: [
+                  Positioned(
+                    right: -20,
+                    bottom: -30,
+                    child: Icon(
+                      Icons.park_rounded,
+                      size: 180,
+                      color: Colors.white.withValues(alpha: 0.10),
+                    ),
+                  ),
+                  Positioned(
+                    left: 24,
+                    top: 28,
+                    child: Icon(
+                      Icons.account_tree_rounded,
+                      size: 56,
+                      color: Colors.white.withValues(alpha: 0.9),
+                    ),
+                  ),
+                  Positioned(
+                    left: 16,
+                    bottom: 14,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(MBRadius.full),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.home_work_outlined, size: 14, color: Colors.white),
+                          const SizedBox(width: 6),
+                          Text(
+                            'La maison de la lignée',
+                            style: MBText.label.copyWith(color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            BoxShadow(
-              color: (feature['color'] as Color).withOpacity(0.2),
-              blurRadius: 30,
-              offset: const Offset(0, 15),
-            ),
-          ],
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(
-                  color: (feature['color'] as Color).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Icon(
-                  feature['icon'] as IconData,
-                  size: 30,
-                  color: feature['color'] as Color,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                feature['title'] as String,
-                style: GoogleFonts.playfairDisplay(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: const Color(0xFF1A237E),
-                ),
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                feature['description'] as String,
-                style: GoogleFonts.lato(
-                  fontSize: 12,
-                  color: const Color(0xFF424242),
-                  fontWeight: FontWeight.w400,
-                ),
-                textAlign: TextAlign.center,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
           ),
-        ),
-      );
-    }).toList();
+          Padding(
+            padding: const EdgeInsets.all(MBSpace.lg),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: const BoxDecoration(
+                    color: MBColors.terreSoft,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.eco_outlined, color: MBColors.terre, size: 20),
+                ),
+                const SizedBox(width: MBSpace.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Gardez les souvenirs, l\'histoire orale et la lignée de votre famille '
+                        'en un seul lieu.',
+                        style: MBText.body,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'LA MÉMOIRE VIVANTE DU CLAN',
+                        style: MBText.overline.copyWith(color: MBColors.terre),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Atout extends StatelessWidget {
+  final IconData icon;
+  final String titre;
+  final String texte;
+  final bool terre;
+
+  const _Atout({required this.icon, required this.titre, required this.texte, this.terre = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mb;
+    return Container(
+      padding: const EdgeInsets.all(MBSpace.md),
+      decoration: BoxDecoration(
+        color: MBColors.surface,
+        borderRadius: BorderRadius.circular(MBRadius.lg),
+        border: Border.all(color: MBColors.borderLight),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: terre ? MBColors.terreSoft : c.primaryBg,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: terre ? MBColors.terre : c.primary, size: 22),
+          ),
+          const SizedBox(width: MBSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(titre, style: MBText.h3),
+                Text(texte, style: MBText.bodySmall),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
