@@ -1,5 +1,6 @@
 import '../models/personne.dart';
 import '../models/union.dart';
+import 'arbre_svg.dart';
 
 class HtmlGenerator {
   static String genererLivret({
@@ -26,12 +27,18 @@ class HtmlGenerator {
     // Page de garde
     buffer.writeln(_genererPageDeGarde(racine));
     
+    // Arbre de descendance dessiné en SVG (net à l'impression).
+    final arbre = ArbreSvg.generer(
+      racine: racine,
+      toutesPersonnes: toutesPersonnes,
+      unionsParPersonne: unionsParPersonne,
+      enfantsParPersonne: enfantsParPersonne,
+    );
+
     // Table des matières
-    buffer.writeln(_genererTableMatieres(toutesPersonnes));
+    buffer.writeln(_genererTableMatieres(toutesPersonnes, avecArbre: arbre != null));
     
-    // La page « Arbre généalogique » n'est pas encore générée (elle
-    // n'affichait qu'un texte d'attente) : elle reviendra avec la capture
-    // de l'arbre.
+    if (arbre != null) buffer.writeln(_genererPageArbre(racine, arbre));
     
     // Fiches individuelles
     buffer.writeln(_genererFichesIndividuelles(toutesPersonnes, unionsParPersonne, enfantsParPersonne));
@@ -71,6 +78,30 @@ class HtmlGenerator {
         margin-bottom: 30px;
       }
       
+      .arbre {
+        margin-top: 16px;
+        overflow-x: auto;
+      }
+
+      .arbre svg {
+        display: block;
+        width: 100%;
+        height: auto;
+        max-height: 240mm;
+        page-break-inside: avoid;
+      }
+
+      .arbre-branche {
+        margin-top: 24px;
+        color: #166534;
+        page-break-after: avoid;
+      }
+
+      .arbre-legende {
+        color: #6B7280;
+        font-style: italic;
+      }
+
       .page-break {
         page-break-before: always;
       }
@@ -306,7 +337,23 @@ class HtmlGenerator {
     ''';
   }
   
-  static String _genererTableMatieres(List<Personne> toutesPersonnes) {
+  static String _echapper(String s) =>
+      s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+  static String _genererPageArbre(Personne racine, ArbreSvgResultat arbre) {
+    final nom = _echapper(racine.nomComplet);
+    return '''
+      <div class="page page-break">
+        <h2 id="arbre">Arbre généalogique</h2>
+        <p class="arbre-legende">Descendance de $nom : ${arbre.personnes} personnes sur ${arbre.generations} générations.</p>
+        ${arbre.sections.map((sec) => '''
+        ${sec.titre == null ? '' : '<h3 class="arbre-branche">${_echapper(sec.titre!)}</h3>'}
+        <div class="arbre">${sec.svg}</div>''').join()}
+      </div>
+    ''';
+  }
+
+  static String _genererTableMatieres(List<Personne> toutesPersonnes, {bool avecArbre = false}) {
     final buffer = StringBuffer();
     buffer.writeln('<div class="page">');
     buffer.writeln('  <h2>Table des matières</h2>');
@@ -319,6 +366,7 @@ class HtmlGenerator {
           .compareTo('${b.prenoms} ${b.nomUsage ?? b.nomNaissance}'));
     
     buffer.writeln('      <li><a href="#page-de-garde">Page de garde</a></li>');
+    if (avecArbre) buffer.writeln('      <li><a href="#arbre">Arbre généalogique</a></li>');
     buffer.writeln('      <li><a href="#fiches">Fiches individuelles</a></li>');
     
     for (int i = 0; i < personnesTriees.length; i++) {
