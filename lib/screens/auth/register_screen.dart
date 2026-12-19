@@ -1,8 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/api_service.dart';
 import '../../services/auth_local_service.dart';
+import '../../theme/mb_theme.dart';
+import '../../widgets/mb/mb_components.dart';
+import '../../widgets/phone_picker_field.dart';
 
+/// Création d'une famille et de son compte administrateur.
+///
+/// Une seule page, comme sur le web : la famille, puis la personne qui la
+/// crée, puis la question de récupération. Le code d'accès est généré
+/// par le serveur, sauf si l'utilisateur veut le choisir.
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
@@ -11,538 +20,619 @@ class RegisterScreen extends StatefulWidget {
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
-  final _formKey1 = GlobalKey<FormState>();
-  final _formKey2 = GlobalKey<FormState>();
-  final PageController _pageController = PageController();
+  final _formKey = GlobalKey<FormState>();
 
-  int _currentStep = 0;
   bool _isLoading = false;
   bool _passwordVisible = false;
-  bool _codeAutoGenere = true;
+  bool _choisirCode = false;
+  bool _parTelephone = false;
 
-  // Étape 1 — Famille
   final _nomFamilleCtrl = TextEditingController();
   final _codeUniqueCtrl = TextEditingController();
   final _lieuCtrl = TextEditingController();
-
-  // Étape 2 — Administrateur
   final _prenomCtrl = TextEditingController();
   final _nomCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
-  final _telephoneCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
-  final _confirmPasswordCtrl = TextEditingController();
-  String? _questionSecrete;
   final _reponseSecreteCtrl = TextEditingController();
+  String _telephone = '';
+  String? _questionSecrete;
 
+  // Mêmes questions que le web.
   static const List<String> _questions = [
-    'Quel est le nom de votre premier animal de compagnie ?',
-    'Dans quelle ville êtes-vous né(e) ?',
-    'Quel est le nom de votre professeur préféré ?',
-    'Quelle est votre couleur préférée ?',
-    'Quel est le plat préféré de votre enfance ?',
-    "Quel est le nom de votre meilleure amie d'enfance ?",
+    'Quel est le prénom de votre mère ?',
+    'Quel est le nom de votre ville natale ?',
+    "Quel est le nom de votre animal de compagnie d'enfance ?",
+    "Quel est le prénom de votre meilleur(e) ami(e) d'enfance ?",
+    'Quel est le nom de votre école primaire ?',
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _passwordCtrl.addListener(() => setState(() {}));
+  }
+
+  @override
   void dispose() {
-    _pageController.dispose();
-    _nomFamilleCtrl.dispose();
-    _codeUniqueCtrl.dispose();
-    _lieuCtrl.dispose();
-    _prenomCtrl.dispose();
-    _nomCtrl.dispose();
-    _emailCtrl.dispose();
-    _telephoneCtrl.dispose();
-    _passwordCtrl.dispose();
-    _confirmPasswordCtrl.dispose();
-    _reponseSecreteCtrl.dispose();
+    for (final c in [
+      _nomFamilleCtrl,
+      _codeUniqueCtrl,
+      _lieuCtrl,
+      _prenomCtrl,
+      _nomCtrl,
+      _emailCtrl,
+      _passwordCtrl,
+      _reponseSecreteCtrl,
+    ]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
-  void _nextStep() {
-    if (!_formKey1.currentState!.validate()) return;
-    setState(() => _currentStep = 1);
-    _pageController.animateToPage(1,
-        duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
-  }
-
-  void _prevStep() {
-    setState(() => _currentStep = 0);
-    _pageController.animateToPage(0,
-        duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
-  }
+  String? _vide(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
 
   Future<void> _submit() async {
-    if (!_formKey2.currentState!.validate()) return;
-    if (_questionSecrete == null) {
-      _showError('Veuillez choisir une question secrète');
+    FocusScope.of(context).unfocus();
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _isLoading = true);
+    final email = _parTelephone ? null : _emailCtrl.text.trim();
+    final error = await ApiService.register(
+      nomFamille: _nomFamilleCtrl.text.trim(),
+      codeUnique: _choisirCode ? _codeUniqueCtrl.text.trim().toUpperCase() : null,
+      lieu: _vide(_lieuCtrl),
+      email: email,
+      telephone: _parTelephone ? _telephone : null,
+      password: _passwordCtrl.text,
+      nom: _nomCtrl.text.trim(),
+      prenom: _prenomCtrl.text.trim(),
+      questionSecrete: _questionSecrete!,
+      reponseSecrete: _reponseSecreteCtrl.text.trim(),
+    );
+
+    if (error == null && email != null) {
+      // Copie locale, comme à la connexion.
+      await AuthLocalService().register(
+        email: email,
+        password: _passwordCtrl.text,
+        nom: _nomCtrl.text.trim(),
+        prenom: _prenomCtrl.text.trim(),
+        questionSecrete: _questionSecrete!,
+        reponseSecrete: _reponseSecreteCtrl.text.trim(),
+      );
+    }
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+    if (error != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error), backgroundColor: MBColors.error));
       return;
     }
 
-    setState(() => _isLoading = true);
-
-    final serverOk = await ApiService.isServerReachable();
-    String? error;
-
-    if (serverOk) {
-      error = await ApiService.register(
-        nomFamille: _nomFamilleCtrl.text.trim(),
-        codeUnique: _codeAutoGenere ? null : _codeUniqueCtrl.text.trim().toUpperCase(),
-        lieu: _lieuCtrl.text.trim().isEmpty ? null : _lieuCtrl.text.trim(),
-        email: _emailCtrl.text.trim(),
-        telephone: _telephoneCtrl.text.trim().isEmpty ? null : _telephoneCtrl.text.trim(),
-        password: _passwordCtrl.text,
-        nom: _nomCtrl.text.trim(),
-        prenom: _prenomCtrl.text.trim(),
-        questionSecrete: _questionSecrete!,
-        reponseSecrete: _reponseSecreteCtrl.text.trim(),
-      );
-      // Sauvegarde locale aussi pour mode hors-ligne
-      if (error == null) {
-        final local = AuthLocalService();
-        await local.register(
-          email: _emailCtrl.text.trim(),
-          password: _passwordCtrl.text,
-          nom: _nomCtrl.text.trim(),
-          prenom: _prenomCtrl.text.trim(),
-          questionSecrete: _questionSecrete!,
-          reponseSecrete: _reponseSecreteCtrl.text.trim(),
-        );
-      }
-    } else {
-      final local = AuthLocalService();
-      final registered = await local.register(
-        email: _emailCtrl.text.trim(),
-        password: _passwordCtrl.text,
-        nom: _nomCtrl.text.trim(),
-        prenom: _prenomCtrl.text.trim(),
-        questionSecrete: _questionSecrete!,
-        reponseSecrete: _reponseSecreteCtrl.text.trim(),
-      );
-      if (!registered) {
-        error = 'Impossible de créer le compte hors-ligne';
-      } else {
-        final loggedIn = await local.login(
-          _emailCtrl.text.trim(),
-          _passwordCtrl.text,
-        );
-        if (!loggedIn) error = 'Erreur lors de la connexion hors-ligne';
-      }
-    }
-
-    if (mounted) setState(() => _isLoading = false);
-    if (error != null) { _showError(error); return; }
-    if (mounted) Navigator.pushReplacementNamed(context, '/home');
+    final prefs = await SharedPreferences.getInstance();
+    final code = prefs.getString('api_famille_code');
+    if (!mounted) return;
+    if (code != null) await _montrerCode(code);
+    if (mounted) Navigator.pushNamedAndRemoveUntil(context, '/home', (_) => false);
   }
 
-  void _showError(String msg) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: Colors.red),
+  /// Le code est la clé d'entrée des autres membres : on le montre
+  /// une fois, clairement, avec un bouton pour le copier.
+  Future<void> _montrerCode(String code) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isDismissible: false,
+      enableDrag: false,
+      showDragHandle: true,
+      builder: (ctx) => _CodeCree(nomFamille: _nomFamilleCtrl.text.trim(), code: code),
     );
+  }
+
+  // Même calcul que le web.
+  (int, String, Color) get _force {
+    final p = _passwordCtrl.text;
+    if (p.isEmpty) return (0, '', MBColors.border);
+    var s = 0;
+    if (p.length >= 8) s++;
+    if (RegExp(r'[A-Z]').hasMatch(p)) s++;
+    if (RegExp(r'[0-9]').hasMatch(p)) s++;
+    if (RegExp(r'[^A-Za-z0-9]').hasMatch(p)) s++;
+    if (s <= 1) return (1, 'Faible', MBColors.error);
+    if (s == 2) return (2, 'Moyen', MBColors.warning);
+    if (s == 3) return (3, 'Bon', MBColors.success);
+    return (4, 'Fort', const Color(0xFF059669));
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = context.mb;
     return Scaffold(
-      backgroundColor: theme.colorScheme.surface,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: _currentStep == 1
-            ? IconButton(onPressed: _prevStep, icon: const Icon(Icons.arrow_back))
-            : IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
-        title: Text(_currentStep == 0 ? 'Créer une famille' : 'Votre compte admin'),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(4),
-          child: LinearProgressIndicator(
-            value: (_currentStep + 1) / 2,
-            backgroundColor: theme.colorScheme.surfaceContainerHighest,
-            valueColor: AlwaysStoppedAnimation<Color>(theme.colorScheme.primary),
-          ),
+      backgroundColor: c.bgApp,
+      appBar: AppBar(backgroundColor: c.bgApp, title: const Text('Créer une famille')),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(MBSpace.lg, MBSpace.sm, MBSpace.lg, MBSpace.xxl),
+          children: [
+            _entete(c),
+            const SizedBox(height: MBSpace.xl),
+            _sectionFamille(c),
+            const SizedBox(height: MBSpace.lg),
+            _sectionVous(c),
+            const SizedBox(height: MBSpace.lg),
+            _sectionRecuperation(c),
+            const SizedBox(height: MBSpace.xl),
+            Center(
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('Déjà un compte ?', style: MBText.bodySmall),
+                  TextButton(
+                    onPressed: () => Navigator.pushReplacementNamed(context, '/login'),
+                    child: const Text('Se connecter'),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
-      body: PageView(
-        controller: _pageController,
-        physics: const NeverScrollableScrollPhysics(),
-        children: [
-          _buildStep1(theme),
-          _buildStep2(theme),
-        ],
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(MBSpace.lg, MBSpace.md, MBSpace.lg, MBSpace.md),
+          decoration: const BoxDecoration(
+            color: MBColors.surface,
+            border: Border(top: BorderSide(color: MBColors.borderLight)),
+          ),
+          child: FilledButton.icon(
+            onPressed: _isLoading ? null : _submit,
+            icon: _isLoading
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Icon(Icons.park_outlined),
+            label: Text(_isLoading ? 'Création…' : 'Créer ma famille'),
+          ),
+        ),
       ),
     );
   }
 
-  // ── Étape 1 : Informations famille ───────────────────────────────────────────
+  Widget _entete(MBThemeColors c) {
+    return Column(
+      children: [
+        const MBLogo(size: 64),
+        const SizedBox(height: MBSpace.md),
+        Text("Créez l'espace de votre famille", style: MBText.h1, textAlign: TextAlign.center),
+        const SizedBox(height: MBSpace.xs),
+        Text(
+          "Un arbre, des albums et des récits, privés et partagés avec vos proches.",
+          style: MBText.body.copyWith(color: MBColors.textSecondary),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: MBSpace.md),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 6,
+          runSpacing: 6,
+          children: const [
+            MBPill(label: 'Arbre interactif', icon: Icons.account_tree_outlined, dense: true),
+            MBPill(label: 'Albums', icon: Icons.photo_library_outlined, dense: true),
+            MBPill(label: 'Récits', icon: Icons.mic_none_rounded, dense: true),
+          ],
+        ),
+      ],
+    );
+  }
 
-  Widget _buildStep1(ThemeData theme) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Form(
-        key: _formKey1,
-        child: Column(
+  Widget _sectionFamille(MBThemeColors c) {
+    return _Bloc(
+      numero: 1,
+      titre: 'Votre famille',
+      sousTitre: 'Le nom que verront tous les membres.',
+      children: [
+        _Etiquette('Nom de la famille'),
+        TextFormField(
+          controller: _nomFamilleCtrl,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            hintText: 'Ex : Famille Diallo',
+            prefixIcon: Icon(Icons.family_restroom),
+          ),
+          validator: (v) =>
+              (v == null || v.trim().length < 2) ? 'Nom requis (2 caractères minimum)' : null,
+        ),
+        const SizedBox(height: MBSpace.md),
+        _Etiquette('Ville ou région', facultatif: true),
+        TextFormField(
+          controller: _lieuCtrl,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            hintText: 'Ex : Ouagadougou, Burkina Faso',
+            prefixIcon: Icon(Icons.location_on_outlined),
+          ),
+        ),
+        const SizedBox(height: MBSpace.md),
+        Container(
+          decoration: BoxDecoration(
+            color: c.bgMuted,
+            borderRadius: BorderRadius.circular(MBRadius.md),
+          ),
+          child: Column(
+            children: [
+              SwitchListTile(
+                value: _choisirCode,
+                onChanged: (v) => setState(() => _choisirCode = v),
+                contentPadding: const EdgeInsets.symmetric(horizontal: MBSpace.md),
+                title: Text("Choisir le code d'accès", style: MBText.title),
+                subtitle: Text(
+                  _choisirCode
+                      ? 'Lettres et chiffres, de 4 à 12 caractères.'
+                      : 'Sinon, il est créé pour vous et affiché à la fin.',
+                  style: MBText.bodySmall,
+                ),
+              ),
+              if (_choisirCode)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(MBSpace.md, 0, MBSpace.md, MBSpace.md),
+                  child: TextFormField(
+                    controller: _codeUniqueCtrl,
+                    textCapitalization: TextCapitalization.characters,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                      LengthLimitingTextInputFormatter(12),
+                      _UpperCaseFormatter(),
+                    ],
+                    decoration: const InputDecoration(
+                      hintText: 'Ex : DIALLO2024',
+                      prefixIcon: Icon(Icons.vpn_key_outlined),
+                    ),
+                    validator: (v) {
+                      if (!_choisirCode) return null;
+                      if (v == null || v.trim().length < 4) return '4 caractères minimum';
+                      return null;
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _sectionVous(MBThemeColors c) {
+    final (niveau, libelle, couleur) = _force;
+    return _Bloc(
+      numero: 2,
+      titre: 'Vous',
+      sousTitre: 'Vous serez administrateur de la famille.',
+      children: [
+        Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SizedBox(height: 8),
-            Text('Votre famille',
-                style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 4),
-            Text(
-              'Ces informations permettront aux membres de retrouver votre famille lors de la connexion.',
-              style: theme.textTheme.bodyMedium
-                  ?.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
-            ),
-            const SizedBox(height: 32),
-
-            TextFormField(
-              controller: _nomFamilleCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Nom de la famille *',
-                hintText: 'Ex: Famille Traoré, Clan Diallo...',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.family_restroom),
-              ),
-              textCapitalization: TextCapitalization.words,
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Nom de famille requis' : null,
-            ),
-            const SizedBox(height: 16),
-
-            TextFormField(
-              controller: _lieuCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Lieu (ville, pays)',
-                hintText: 'Ex: Ouagadougou, Burkina Faso',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.location_on_outlined),
-              ),
-              textCapitalization: TextCapitalization.words,
-            ),
-            const SizedBox(height: 24),
-
-            Text("Code d'accès famille",
-                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 4),
-            Text(
-              'Les membres utiliseront ce code pour se connecter à votre famille.',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
-            ),
-            const SizedBox(height: 12),
-
-            Row(
-              children: [
-                Expanded(
-                  child: _buildToggleButton(
-                    label: 'Auto-généré',
-                    icon: Icons.auto_fix_high,
-                    selected: _codeAutoGenere,
-                    onTap: () => setState(() => _codeAutoGenere = true),
-                    theme: theme,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _Etiquette('Prénom'),
+                  TextFormField(
+                    controller: _prenomCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(hintText: 'Amina'),
+                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Requis' : null,
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildToggleButton(
-                    label: 'Je le choisis',
-                    icon: Icons.edit_outlined,
-                    selected: !_codeAutoGenere,
-                    onTap: () => setState(() => _codeAutoGenere = false),
-                    theme: theme,
-                  ),
-                ),
-              ],
-            ),
-
-            if (!_codeAutoGenere) ...[
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _codeUniqueCtrl,
-                decoration: InputDecoration(
-                  labelText: 'Code personnalisé *',
-                  hintText: 'Ex: TRAORE2024',
-                  border: const OutlineInputBorder(),
-                  prefixIcon: const Icon(Icons.vpn_key_outlined),
-                  helperText: 'Lettres et chiffres, 4 à 12 caractères',
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.casino_outlined),
-                    tooltip: 'Générer un code',
-                    onPressed: _generateRandomCode,
-                  ),
-                ),
-                textCapitalization: TextCapitalization.characters,
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
-                  _UpperCaseFormatter(),
                 ],
-                validator: (v) {
-                  if (_codeAutoGenere) return null;
-                  if (v == null || v.trim().length < 4) return 'Minimum 4 caractères';
-                  if (v.trim().length > 12) return 'Maximum 12 caractères';
-                  return null;
-                },
               ),
-            ] else ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.info_outline, size: 18, color: theme.colorScheme.primary),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Un code unique sera généré automatiquement et affiché après la création.',
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: theme.colorScheme.primary),
-                      ),
+            ),
+            const SizedBox(width: MBSpace.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _Etiquette('Nom'),
+                  TextFormField(
+                    controller: _nomCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(hintText: 'Diallo'),
+                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Requis' : null,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: MBSpace.md),
+        _Etiquette('Pour vous connecter'),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(
+                value: false,
+                label: Text('E-mail'),
+                icon: Icon(Icons.mail_outline, size: 18),
+              ),
+              ButtonSegment(
+                value: true,
+                label: Text('Téléphone'),
+                icon: Icon(Icons.phone_outlined, size: 18),
+              ),
+            ],
+            selected: {_parTelephone},
+            onSelectionChanged: (s) => setState(() => _parTelephone = s.first),
+          ),
+        ),
+        const SizedBox(height: MBSpace.sm),
+        if (_parTelephone)
+          PhonePickerField(
+            label: 'Numéro de téléphone',
+            required: true,
+            initialValue: _telephone.isEmpty ? null : _telephone,
+            onChanged: (v) => _telephone = v,
+          )
+        else
+          TextFormField(
+            controller: _emailCtrl,
+            keyboardType: TextInputType.emailAddress,
+            autocorrect: false,
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(
+              hintText: 'votre@email.com',
+              prefixIcon: Icon(Icons.mail_outline),
+            ),
+            validator: (v) {
+              if (_parTelephone) return null;
+              if (v == null || v.trim().isEmpty) return 'E-mail requis';
+              if (!RegExp(r'^[\w.+-]+@[\w-]+(\.[\w-]+)*\.[a-zA-Z]{2,}$').hasMatch(v.trim())) {
+                return 'E-mail invalide';
+              }
+              return null;
+            },
+          ),
+        const SizedBox(height: MBSpace.md),
+        _Etiquette('Mot de passe'),
+        TextFormField(
+          controller: _passwordCtrl,
+          obscureText: !_passwordVisible,
+          textInputAction: TextInputAction.next,
+          decoration: InputDecoration(
+            hintText: '8 caractères minimum',
+            prefixIcon: const Icon(Icons.lock_outline),
+            suffixIcon: IconButton(
+              tooltip: _passwordVisible ? 'Masquer' : 'Afficher',
+              icon: Icon(
+                _passwordVisible ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+              ),
+              onPressed: () => setState(() => _passwordVisible = !_passwordVisible),
+            ),
+          ),
+          validator: (v) => (v == null || v.length < 8) ? '8 caractères minimum' : null,
+        ),
+        if (niveau > 0) ...[
+          const SizedBox(height: MBSpace.sm),
+          Row(
+            children: [
+              for (var i = 1; i <= 4; i++) ...[
+                Expanded(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: i <= niveau ? couleur : MBColors.borderLight,
+                      borderRadius: BorderRadius.circular(2),
                     ),
+                  ),
+                ),
+                if (i < 4) const SizedBox(width: 4),
+              ],
+              const SizedBox(width: MBSpace.sm),
+              Text(libelle, style: MBText.label.copyWith(color: couleur)),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _sectionRecuperation(MBThemeColors c) {
+    return _Bloc(
+      numero: 3,
+      titre: 'Récupération du compte',
+      sousTitre: 'Elle vous servira si vous oubliez votre mot de passe.',
+      children: [
+        _Etiquette('Question secrète'),
+        DropdownButtonFormField<String>(
+          initialValue: _questionSecrete,
+          isExpanded: true,
+          hint: const Text('Choisissez une question'),
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.help_outline)),
+          items: _questions
+              .map(
+                (q) => DropdownMenuItem(
+                  value: q,
+                  child: Text(q, overflow: TextOverflow.ellipsis),
+                ),
+              )
+              .toList(),
+          onChanged: (v) => setState(() => _questionSecrete = v),
+          validator: (v) => v == null ? 'Choisissez une question' : null,
+        ),
+        const SizedBox(height: MBSpace.md),
+        _Etiquette('Réponse'),
+        TextFormField(
+          controller: _reponseSecreteCtrl,
+          textInputAction: TextInputAction.done,
+          onFieldSubmitted: (_) => _submit(),
+          decoration: const InputDecoration(
+            hintText: 'Votre réponse',
+            prefixIcon: Icon(Icons.key_outlined),
+          ),
+          validator: (v) => (v == null || v.trim().isEmpty) ? 'La réponse est requise' : null,
+        ),
+      ],
+    );
+  }
+}
+
+/// Carte numérotée d'une étape du formulaire.
+class _Bloc extends StatelessWidget {
+  final int numero;
+  final String titre;
+  final String sousTitre;
+  final List<Widget> children;
+
+  const _Bloc({
+    required this.numero,
+    required this.titre,
+    required this.sousTitre,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mb;
+    return MBCard(
+      padding: const EdgeInsets.all(MBSpace.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: c.primary, shape: BoxShape.circle),
+                child: Text('$numero', style: MBText.title.copyWith(color: Colors.white)),
+              ),
+              const SizedBox(width: MBSpace.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(titre, style: MBText.h3),
+                    Text(sousTitre, style: MBText.bodySmall),
                   ],
                 ),
               ),
             ],
-            const SizedBox(height: 40),
+          ),
+          const SizedBox(height: MBSpace.lg),
+          ...children,
+        ],
+      ),
+    );
+  }
+}
 
-            SizedBox(
+class _Etiquette extends StatelessWidget {
+  final String texte;
+  final bool facultatif;
+  const _Etiquette(this.texte, {this.facultatif = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          Text(texte, style: MBText.label),
+          if (facultatif) ...[
+            const SizedBox(width: 6),
+            Text('Facultatif', style: MBText.bodySmall.copyWith(fontSize: 11)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Feuille affichée juste après la création : le code à partager.
+class _CodeCree extends StatelessWidget {
+  final String nomFamille;
+  final String code;
+  const _CodeCree({required this.nomFamille, required this.code});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mb;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(MBSpace.xl, 0, MBSpace.xl, MBSpace.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(color: c.primaryBg, shape: BoxShape.circle),
+              child: Icon(Icons.celebration_outlined, color: c.primary, size: 32),
+            ),
+            const SizedBox(height: MBSpace.md),
+            Text('$nomFamille est créée', style: MBText.h2, textAlign: TextAlign.center),
+            const SizedBox(height: MBSpace.xs),
+            Text(
+              'Donnez ce code à vos proches : ils en auront besoin pour se connecter.',
+              style: MBText.body.copyWith(color: MBColors.textSecondary),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: MBSpace.lg),
+            Container(
               width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _nextStep,
-                style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 16)),
-                child: const Text('Continuer →'),
+              padding: const EdgeInsets.symmetric(vertical: MBSpace.lg),
+              decoration: BoxDecoration(
+                color: c.bgMuted,
+                borderRadius: BorderRadius.circular(MBRadius.lg),
+                border: Border.all(color: c.primaryBorder),
+              ),
+              child: Column(
+                children: [
+                  Text("CODE D'ACCÈS", style: MBText.overline.copyWith(color: c.primary)),
+                  const SizedBox(height: 4),
+                  SelectableText(
+                    code,
+                    style: MBText.display.copyWith(letterSpacing: 3, color: c.primaryDark),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 16),
-            Center(
-              child: TextButton(
-                onPressed: () => Navigator.pushReplacementNamed(context, '/login'),
-                child: const Text('Déjà un compte ? Se connecter'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _generateRandomCode() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    final now = DateTime.now().microsecondsSinceEpoch;
-    final code = List.generate(6, (i) => chars[(now ~/ (i + 1)) % chars.length]).join();
-    setState(() => _codeUniqueCtrl.text = code);
-  }
-
-  Widget _buildToggleButton({
-    required String label,
-    required IconData icon,
-    required bool selected,
-    required VoidCallback onTap,
-    required ThemeData theme,
-  }) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        onTap();
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.colorScheme.primary
-              : theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Column(
-          children: [
-            Icon(icon,
-                color: selected
-                    ? Colors.white
-                    : theme.colorScheme.onSurface.withValues(alpha: 0.6)),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                color: selected ? Colors.white : theme.colorScheme.onSurface,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-                fontSize: 13,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ── Étape 2 : Compte administrateur ──────────────────────────────────────────
-
-  Widget _buildStep2(ThemeData theme) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Form(
-        key: _formKey2,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 8),
-            Text('Votre compte',
-                style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 4),
-            Text(
-              'Vous serez l\'administrateur de "${_nomFamilleCtrl.text}".',
-              style: theme.textTheme.bodyMedium
-                  ?.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
-            ),
-            const SizedBox(height: 32),
-
+            const SizedBox(height: MBSpace.md),
             Row(
               children: [
                 Expanded(
-                  child: TextFormField(
-                    controller: _prenomCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Prénom *', border: OutlineInputBorder()),
-                    textCapitalization: TextCapitalization.words,
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Requis' : null,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: code));
+                      ScaffoldMessenger.of(
+                        context,
+                      ).showSnackBar(const SnackBar(content: Text('Code copié')));
+                    },
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    label: const Text('Copier'),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: MBSpace.md),
                 Expanded(
-                  child: TextFormField(
-                    controller: _nomCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Nom *', border: OutlineInputBorder()),
-                    textCapitalization: TextCapitalization.words,
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Requis' : null,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Commencer'),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-
-            TextFormField(
-              controller: _emailCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Email *',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.email_outlined),
-              ),
-              keyboardType: TextInputType.emailAddress,
-              autocorrect: false,
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) return 'Email requis';
-                if (!RegExp(r'^[\w.+-]+@[\w-]+\.[a-zA-Z]{2,}$').hasMatch(v.trim())) {
-                  return 'Email invalide';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 16),
-
-            TextFormField(
-              controller: _telephoneCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Téléphone (optionnel)',
-                hintText: '+226 70 00 00 00',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.phone_outlined),
-              ),
-              keyboardType: TextInputType.phone,
-            ),
-            const SizedBox(height: 16),
-
-            TextFormField(
-              controller: _passwordCtrl,
-              decoration: InputDecoration(
-                labelText: 'Mot de passe *',
-                border: const OutlineInputBorder(),
-                prefixIcon: const Icon(Icons.lock_outlined),
-                suffixIcon: IconButton(
-                  icon: Icon(
-                      _passwordVisible ? Icons.visibility_off : Icons.visibility),
-                  onPressed: () =>
-                      setState(() => _passwordVisible = !_passwordVisible),
-                ),
-              ),
-              obscureText: !_passwordVisible,
-              validator: (v) =>
-                  (v == null || v.length < 8) ? 'Minimum 8 caractères' : null,
-            ),
-            const SizedBox(height: 16),
-
-            TextFormField(
-              controller: _confirmPasswordCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Confirmer le mot de passe *',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.lock_outlined),
-              ),
-              obscureText: true,
-              validator: (v) => v != _passwordCtrl.text
-                  ? 'Les mots de passe ne correspondent pas'
-                  : null,
-            ),
-            const SizedBox(height: 24),
-
-            Text('Sécurité du compte',
-                style: theme.textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 12),
-
-            DropdownButtonFormField<String>(
-              decoration: const InputDecoration(
-                labelText: 'Question secrète *',
-                border: OutlineInputBorder(),
-              ),
-              initialValue: _questionSecrete,
-              isExpanded: true,
-              items: _questions
-                  .map((q) => DropdownMenuItem(
-                      value: q,
-                      child: Text(q,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 13))))
-                  .toList(),
-              onChanged: (v) => setState(() => _questionSecrete = v),
-              validator: (v) => v == null ? 'Choisissez une question' : null,
-            ),
-            const SizedBox(height: 16),
-
-            TextFormField(
-              controller: _reponseSecreteCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Réponse secrète *',
-                border: OutlineInputBorder(),
-              ),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'Réponse requise' : null,
-            ),
-            const SizedBox(height: 40),
-
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _isLoading ? null : _submit,
-                style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 16)),
-                child: _isLoading
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white))
-                    : const Text('Créer la famille'),
-              ),
-            ),
-            const SizedBox(height: 24),
+            const SizedBox(height: MBSpace.sm),
+            Text('Vous le retrouverez dans Plus, puis Inviter.', style: MBText.bodySmall),
           ],
         ),
       ),
@@ -552,8 +642,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
 class _UpperCaseFormatter extends TextInputFormatter {
   @override
-  TextEditingValue formatEditUpdate(
-      TextEditingValue old, TextEditingValue current) {
+  TextEditingValue formatEditUpdate(TextEditingValue old, TextEditingValue current) {
     return current.copyWith(text: current.text.toUpperCase());
   }
 }

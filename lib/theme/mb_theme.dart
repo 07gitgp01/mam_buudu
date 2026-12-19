@@ -286,6 +286,18 @@ class MBTheme {
         centerTitle: false,
         titleTextStyle: MBText.h2,
       ),
+      // Sélection dans la couleur principale (sinon Material prend
+      // secondaryContainer, l'accent terre).
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(
+          selectedBackgroundColor: p.bgMuted,
+          selectedForegroundColor: p.primaryDark,
+          backgroundColor: MBColors.surface,
+          foregroundColor: MBColors.textSecondary,
+          side: const BorderSide(color: MBColors.border),
+          textStyle: MBText.title,
+        ),
+      ),
       cardTheme: CardThemeData(
         color: MBColors.surface,
         surfaceTintColor: Colors.transparent,
