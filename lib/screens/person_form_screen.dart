@@ -126,7 +126,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
             const SizedBox(height: MBSpace.xl),
 
             // ── Identité ────────────────────────────────────────
-            _Section(
+            MBFormSection(
               icon: Icons.badge_outlined,
               title: 'Identité',
               subtitle: 'Le prénom ou le nom suffit.',
@@ -185,7 +185,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
             const SizedBox(height: MBSpace.lg),
 
             // ── Naissance ───────────────────────────────────────
-            _Section(
+            MBFormSection(
               icon: Icons.cake_outlined,
               title: 'Naissance',
               children: [
@@ -209,7 +209,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
             const SizedBox(height: MBSpace.lg),
 
             // ── Décès ───────────────────────────────────────────
-            _Section(
+            MBFormSection(
               icon: Icons.local_florist_outlined,
               title: 'Décès',
               trailing: Switch(
@@ -245,7 +245,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
             const SizedBox(height: MBSpace.lg),
 
             // ── Histoire ────────────────────────────────────────
-            _Section(
+            MBFormSection(
               icon: Icons.menu_book_outlined,
               title: 'Son histoire',
               subtitle: 'Métier, faits marquants, souvenirs transmis…',
@@ -434,60 +434,5 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
         }
       }
     }
-  }
-}
-
-/// Bloc de formulaire : carte blanche avec titre et icône.
-class _Section extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-  final Widget? trailing;
-  final List<Widget> children;
-
-  const _Section({
-    required this.icon,
-    required this.title,
-    required this.children,
-    this.subtitle,
-    this.trailing,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.mb;
-    return MBCard(
-      padding: const EdgeInsets.all(MBSpace.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: c.bgMuted,
-                  borderRadius: BorderRadius.circular(MBRadius.md),
-                ),
-                child: Icon(icon, color: c.primary, size: 20),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: MBText.h3),
-                    if (subtitle != null) Text(subtitle!, style: MBText.bodySmall),
-                  ],
-                ),
-              ),
-              ?trailing,
-            ],
-          ),
-          if (children.isNotEmpty) ...[const SizedBox(height: MBSpace.lg), ...children],
-        ],
-      ),
-    );
   }
 }

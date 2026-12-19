@@ -512,3 +512,60 @@ class _MBSkeletonState extends State<MBSkeleton> with SingleTickerProviderStateM
     );
   }
 }
+
+/// Carte de section d'un formulaire : pastille d'icône, titre,
+/// sous-titre facultatif, puis les champs.
+class MBFormSection extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final List<Widget> children;
+
+  const MBFormSection({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.children,
+    this.subtitle,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mb;
+    return MBCard(
+      padding: const EdgeInsets.all(MBSpace.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: c.bgMuted,
+                  borderRadius: BorderRadius.circular(MBRadius.md),
+                ),
+                child: Icon(icon, color: c.primary, size: 20),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: MBText.h3),
+                    if (subtitle != null) Text(subtitle!, style: MBText.bodySmall),
+                  ],
+                ),
+              ),
+              ?trailing,
+            ],
+          ),
+          if (children.isNotEmpty) ...[const SizedBox(height: MBSpace.lg), ...children],
+        ],
+      ),
+    );
+  }
+}

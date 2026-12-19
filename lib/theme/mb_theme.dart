@@ -367,6 +367,8 @@ class MBTheme {
         backgroundColor: Colors.white,
         selectedColor: p.primary,
         labelStyle: MBText.label,
+        secondaryLabelStyle: MBText.label.copyWith(color: Colors.white),
+        checkmarkColor: Colors.white,
         side: const BorderSide(color: MBColors.border),
         shape: pill,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

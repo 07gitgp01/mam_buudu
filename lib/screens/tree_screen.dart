@@ -16,6 +16,7 @@ import '../theme/mb_theme.dart';
 import '../utils/personne_ui.dart';
 import '../utils/photo.dart';
 import '../widgets/mb/mb_components.dart';
+import '../widgets/mb/choix_personne.dart';
 import 'person_form_screen.dart';
 
 // ── Constantes de mise en page (vue graphique) ──
@@ -337,12 +338,15 @@ class _TreeScreenState extends State<TreeScreen> {
   }
 
   Future<void> _changerRacine() async {
-    final id = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _ChoixRacine(personnes: _personnes.values.toList(), racineId: _racineId),
+    final choix = await choisirPersonne(
+      context,
+      personnes: _personnes.values.toList(),
+      titre: 'Partir de…',
+      sousTitre: "L'arbre s'organise autour de la personne choisie.",
+      selectionId: _racineId,
     );
-    if (id == null || !mounted) return;
+    if (choix == null || !mounted) return;
+    final id = choix.id;
     setState(() {
       _racineId = id;
       _calculerPositions();
@@ -1051,79 +1055,6 @@ class _CarteRacine extends StatelessWidget {
       ],
     ),
   );
-}
-
-/// Liste avec recherche pour choisir la personne de départ.
-class _ChoixRacine extends StatefulWidget {
-  final List<Personne> personnes;
-  final String racineId;
-  const _ChoixRacine({required this.personnes, required this.racineId});
-
-  @override
-  State<_ChoixRacine> createState() => _ChoixRacineState();
-}
-
-class _ChoixRacineState extends State<_ChoixRacine> {
-  String _q = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.mb;
-    final liste =
-        widget.personnes
-            .where((p) => p.nomComplet.toLowerCase().contains(_q.toLowerCase()))
-            .toList()
-          ..sort((a, b) => a.nomComplet.compareTo(b.nomComplet));
-    return SizedBox(
-      height: MediaQuery.of(context).size.height * 0.75,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(MBSpace.page, 0, MBSpace.page, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Partir de…', style: MBText.h2),
-                Text(
-                  'L\'arbre s\'organise autour de la personne choisie.',
-                  style: MBText.bodySmall,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  autofocus: false,
-                  decoration: const InputDecoration(
-                    hintText: 'Rechercher un membre',
-                    prefixIcon: Icon(Icons.search_rounded),
-                  ),
-                  onChanged: (v) => setState(() => _q = v),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: ListView.builder(
-              itemCount: liste.length,
-              itemBuilder: (ctx, i) {
-                final p = liste[i];
-                final actuel = p.id == widget.racineId;
-                return ListTile(
-                  leading: MBAvatar(
-                    initials: PersonneUi.initiales(p),
-                    photo: PersonneUi.photo(p),
-                    size: 40,
-                  ),
-                  title: Text(p.nomComplet),
-                  subtitle: Text(PersonneUi.dates(p) ?? 'Date inconnue'),
-                  trailing: actuel ? Icon(Icons.check_circle_rounded, color: c.primary) : null,
-                  onTap: () => Navigator.pop(ctx, p.id),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 // ──────────────────────────────────────────────
