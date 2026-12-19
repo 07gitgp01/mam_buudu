@@ -82,6 +82,7 @@ class _FamilyStoriesScreenState extends State<FamilyStoriesScreen> {
       if (!okType) return false;
       if (q.isEmpty) return true;
       return s.caption.toLowerCase().contains(q) ||
+          (s.titre ?? '').toLowerCase().contains(q) ||
           s.creatorName.toLowerCase().contains(q) ||
           (s.tag ?? '').toLowerCase().contains(q);
     }).toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -397,10 +398,14 @@ class _AppelAine extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Un aîné a une histoire à raconter ?',
-                        style: MBText.title.copyWith(color: Colors.white)),
-                    Text('Enregistrez sa voix avant qu\'elle ne se perde.',
-                        style: MBText.bodySmall.copyWith(color: Colors.white70)),
+                    Text(
+                      'Un aîné a une histoire à raconter ?',
+                      style: MBText.title.copyWith(color: Colors.white),
+                    ),
+                    Text(
+                      'Enregistrez sa voix avant qu\'elle ne se perde.',
+                      style: MBText.bodySmall.copyWith(color: Colors.white70),
+                    ),
                   ],
                 ),
               ),
@@ -518,13 +523,19 @@ class _CarteStory extends StatelessWidget {
               background: MBColors.terreSoft,
             ),
           ],
-          if (story.caption.isNotEmpty) ...[
+          if (story.titre?.isNotEmpty ?? false) ...[
             const SizedBox(height: 8),
+            Text(story.titre!, style: MBText.h3),
+          ],
+          if (story.caption.isNotEmpty) ...[
+            SizedBox(height: (story.titre?.isNotEmpty ?? false) ? 4 : 8),
             Text(
               story.caption,
               maxLines: 5,
               overflow: TextOverflow.ellipsis,
-              style: MBText.h3.copyWith(fontWeight: FontWeight.w500, fontSize: 15),
+              style: (story.titre?.isNotEmpty ?? false)
+                  ? MBText.body.copyWith(color: MBColors.textSecondary)
+                  : MBText.h3.copyWith(fontWeight: FontWeight.w500, fontSize: 15),
             ),
           ],
           const SizedBox(height: 12),
@@ -669,7 +680,10 @@ class _Bouton extends StatelessWidget {
   }
 }
 
-/// Écran de création de story
+/// Partage d'un souvenir (photo, vidéo ou récit audio).
+///
+/// Mêmes champs que le web : titre facultatif, récit, thème. La story
+/// reste dans les archives, sauf si on la veut éphémère (24 h).
 class CreateStoryScreen extends StatefulWidget {
   final String mediaUrl;
   final StoryMediaType mediaType;
@@ -681,12 +695,12 @@ class CreateStoryScreen extends StatefulWidget {
 }
 
 class _CreateStoryScreenState extends State<CreateStoryScreen> {
-  final FamilyStoryService _storyService = FamilyStoryService();
-  final TextEditingController _captionController = TextEditingController();
-  StoryFilter _selectedFilter = StoryFilter.none;
-  StoryPrivacy _privacy = StoryPrivacy.family;
-  String _selectedTag = StoryTags.values.first;
-  bool _isCreating = false;
+  final _formKey = GlobalKey<FormState>();
+  final _titreCtrl = TextEditingController();
+  final _recitCtrl = TextEditingController();
+  String _tag = 'Souvenir';
+  bool _ephemere = false;
+  bool _envoi = false;
 
   List<Map<String, dynamic>> _membres = [];
   List<String>? _notifyUserIds; // null = toute la famille
@@ -694,20 +708,24 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
   @override
   void initState() {
     super.initState();
-    _loadMembres();
+    _chargerMembres();
   }
 
-  Future<void> _loadMembres() async {
+  @override
+  void dispose() {
+    _titreCtrl.dispose();
+    _recitCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _chargerMembres() async {
     try {
       final myId = await ApiService.getCurrentUserId();
       final membres = await ApiService.getFamilleMembers();
-      membres.removeWhere((m) {
-        final user = m['user'] as Map?;
-        return user != null && user['id'] == myId;
-      });
+      membres.removeWhere((m) => (m['user'] as Map?)?['id'] == myId);
       if (mounted) setState(() => _membres = membres);
     } catch (_) {
-      // Silencieux : le sélecteur de destinataires reste sur "Tous".
+      // Sans la liste, on notifie toute la famille.
     }
   }
 
@@ -716,419 +734,263 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
     return '${user['prenom'] ?? ''} ${user['nom'] ?? ''}'.trim();
   }
 
-  void _openDestinatairesPicker() {
-    showModalBottomSheet(
+  Future<void> _choisirDestinataires() async {
+    await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.grey[900],
       isScrollControlled: true,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Qui doit être notifié ?',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 16,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  CheckboxListTile(
-                    value: _notifyUserIds == null,
-                    onChanged: (_) => setSheetState(() => _notifyUserIds = null),
-                    title: const Text('Toute la famille', style: TextStyle(color: Colors.white)),
-                    activeColor: Colors.white,
-                    checkColor: Colors.black,
-                    controlAffinity: ListTileControlAffinity.leading,
-                  ),
-                  const Divider(color: Colors.white24),
-                  ...(_membres.map((m) {
-                    final user = Map<String, dynamic>.from(m['user'] as Map);
-                    final id = user['id'] as String;
-                    final selected = _notifyUserIds?.contains(id) ?? false;
-                    return CheckboxListTile(
-                      value: selected,
-                      onChanged: (checked) => setSheetState(() {
-                        final current = List<String>.from(_notifyUserIds ?? []);
-                        if (checked == true) {
-                          current.add(id);
-                        } else {
-                          current.remove(id);
-                        }
-                        _notifyUserIds = current.isEmpty ? null : current;
-                      }),
-                      title: Text(_nomMembre(m), style: const TextStyle(color: Colors.white)),
-                      activeColor: Colors.white,
-                      checkColor: Colors.black,
-                      controlAffinity: ListTileControlAffinity.leading,
-                    );
-                  })),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        setState(() {});
-                        Navigator.pop(context);
-                      },
-                      child: const Text('Valider'),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          void maj(VoidCallback f) {
+            setSheet(f);
+            setState(() {});
+          }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: const Text('Créer une story'),
-        actions: [
-          if (_isCreating)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-            )
-          else
-            TextButton(
-              onPressed: _createStory,
-              child: const Text(
-                'Partager',
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-              ),
-            ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Aperçu du média
-          Expanded(
-            child: Container(
-              width: double.infinity,
-              decoration: BoxDecoration(color: Colors.black),
-              child: _buildMediaPreview(),
-            ),
-          ),
-
-          // Options de création
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.black,
-              border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
-            ),
+          return ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.7),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Caption
-                TextField(
-                  controller: _captionController,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: InputDecoration(
-                    hintText: 'Ajouter une légende...',
-                    hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.3)),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.3)),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: Colors.white),
-                    ),
-                    contentPadding: const EdgeInsets.all(12),
-                  ),
-                  maxLines: 3,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(MBSpace.page, 0, MBSpace.page, MBSpace.sm),
+                  child: Text('Qui prévenir ?', style: MBText.h2),
                 ),
-
-                const SizedBox(height: 16),
-
-                // Filtres
-                Row(
-                  children: [
-                    Text(
-                      'Filtre:',
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: StoryFilter.values.map((filter) {
-                            final isSelected = _selectedFilter == filter;
-                            return GestureDetector(
-                              onTap: () => setState(() => _selectedFilter = filter),
-                              child: Container(
-                                margin: const EdgeInsets.only(right: 8),
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? Colors.white
-                                      : Colors.white.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: Text(
-                                  _getFilterName(filter),
-                                  style: TextStyle(
-                                    color: isSelected ? Colors.black : Colors.white,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                    ),
-                  ],
+                CheckboxListTile(
+                  value: _notifyUserIds == null,
+                  onChanged: (_) => maj(() => _notifyUserIds = null),
+                  title: const Text('Toute la famille'),
+                  controlAffinity: ListTileControlAffinity.leading,
                 ),
-
-                const SizedBox(height: 16),
-
-                // Confidentialité
-                Row(
-                  children: [
-                    Text(
-                      'Visibilité:',
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Row(
-                        children: StoryPrivacy.values.map((privacy) {
-                          final isSelected = _privacy == privacy;
-                          return GestureDetector(
-                            onTap: () => setState(() => _privacy = privacy),
-                            child: Container(
-                              margin: const EdgeInsets.only(right: 8),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? Colors.white
-                                    : Colors.white.withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Text(
-                                _getPrivacyName(privacy),
-                                style: TextStyle(
-                                  color: isSelected ? Colors.black : Colors.white,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 16),
-
-                // Tag
-                Row(
-                  children: [
-                    Text(
-                      'Tag:',
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: StoryTags.values.map((tag) {
-                            final isSelected = _selectedTag == tag;
-                            return GestureDetector(
-                              onTap: () => setState(() => _selectedTag = tag),
-                              child: Container(
-                                margin: const EdgeInsets.only(right: 8),
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? StoryTags.colorFor(tag)
-                                      : Colors.white.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: Text(
-                                  tag,
-                                  style: TextStyle(
-                                    color: isSelected
-                                        ? Colors.white
-                                        : Colors.white.withValues(alpha: 0.9),
-                                    fontSize: 12,
-                                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                                  ),
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 16),
-
-                // Destinataires
-                GestureDetector(
-                  onTap: _openDestinatairesPicker,
-                  child: Row(
+                const Divider(height: 1),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
                     children: [
-                      Icon(
-                        Icons.notifications_outlined,
-                        size: 18,
-                        color: Colors.white.withValues(alpha: 0.8),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        _notifyUserIds == null
-                            ? 'Notifier : toute la famille'
-                            : 'Notifier : ${_notifyUserIds!.length} membre${_notifyUserIds!.length > 1 ? 's' : ''}',
-                        style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 13),
-                      ),
-                      const Spacer(),
-                      Icon(
-                        Icons.chevron_right,
-                        size: 18,
-                        color: Colors.white.withValues(alpha: 0.6),
-                      ),
+                      for (final m in _membres)
+                        Builder(
+                          builder: (_) {
+                            final id = (m['user'] as Map)['id'] as String;
+                            return CheckboxListTile(
+                              value: _notifyUserIds?.contains(id) ?? false,
+                              onChanged: (v) => maj(() {
+                                final l = List<String>.from(_notifyUserIds ?? []);
+                                v == true ? l.add(id) : l.remove(id);
+                                _notifyUserIds = l.isEmpty ? null : l;
+                              }),
+                              title: Text(_nomMembre(m)),
+                              controlAffinity: ListTileControlAffinity.leading,
+                            );
+                          },
+                        ),
                     ],
+                  ),
+                ),
+                SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(MBSpace.page),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Valider'),
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
 
-  Widget _buildMediaPreview() {
-    if (widget.mediaType == StoryMediaType.photo) {
-      return Image.file(File(widget.mediaUrl), fit: BoxFit.contain);
-    }
-
-    final isAudio = widget.mediaType == StoryMediaType.audio;
-    return Container(
-      color: Colors.black,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(isAudio ? Icons.mic : Icons.videocam, color: Colors.white, size: 64),
-          const SizedBox(height: 16),
-          Text(
-            isAudio ? 'Message vocal' : 'Vidéo',
-            style: const TextStyle(color: Colors.white, fontSize: 18),
-          ),
-        ],
-      ),
+  Future<void> _partager() async {
+    FocusScope.of(context).unfocus();
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _envoi = true);
+    final story = await FamilyStoryService().createStory(
+      mediaUrl: widget.mediaUrl,
+      mediaType: widget.mediaType,
+      caption: _recitCtrl.text.trim(),
+      titre: _titreCtrl.text.trim(),
+      tag: _tag,
+      ephemere: _ephemere,
+      notifyUserIds: _notifyUserIds,
     );
-  }
-
-  Future<void> _createStory() async {
-    if (_captionController.text.trim().isEmpty) {
+    if (!mounted) return;
+    setState(() => _envoi = false);
+    if (story == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Veuillez ajouter une légende'),
-          backgroundColor: Colors.orange,
+          content: Text('Envoi impossible. Vérifiez votre connexion.'),
+          backgroundColor: MBColors.error,
         ),
       );
       return;
     }
-
-    setState(() {
-      _isCreating = true;
-    });
-
-    try {
-      // Appliquer le filtre si nécessaire
-      final processedMediaUrl = await _storyService.applyFilter(widget.mediaUrl, _selectedFilter);
-
-      final story = await _storyService.createStory(
-        mediaUrl: processedMediaUrl,
-        mediaType: widget.mediaType,
-        caption: _captionController.text.trim(),
-        privacy: _privacy,
-        filter: _selectedFilter,
-        tag: _selectedTag,
-        notifyUserIds: _notifyUserIds,
-      );
-
-      if (story != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Story créée avec succès !'), backgroundColor: Colors.green),
-        );
-        Navigator.pop(context);
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erreur lors de la création: $e'), backgroundColor: Colors.red),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isCreating = false;
-        });
-      }
-    }
-  }
-
-  String _getFilterName(StoryFilter filter) {
-    switch (filter) {
-      case StoryFilter.none:
-        return 'Aucun';
-      case StoryFilter.vintage:
-        return 'Vintage';
-      case StoryFilter.blackAndWhite:
-        return 'NB';
-      case StoryFilter.sepia:
-        return 'Sépia';
-      case StoryFilter.warm:
-        return 'Chaud';
-      case StoryFilter.cool:
-        return 'Froid';
-      case StoryFilter.familyGold:
-        return 'Or Famille';
-      case StoryFilter.nostalgia:
-        return 'Nostalgie';
-    }
-  }
-
-  String _getPrivacyName(StoryPrivacy privacy) {
-    switch (privacy) {
-      case StoryPrivacy.family:
-        return 'Famille';
-      case StoryPrivacy.custom:
-        return 'Personnalisé';
-      case StoryPrivacy.private:
-        return 'Privé';
-    }
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Souvenir partagé')));
+    Navigator.pop(context, true);
   }
 
   @override
-  void dispose() {
-    _captionController.dispose();
-    super.dispose();
+  Widget build(BuildContext context) {
+    final c = context.mb;
+    final nb = _notifyUserIds?.length;
+    return Scaffold(
+      backgroundColor: c.bgApp,
+      appBar: AppBar(title: const Text('Partager un souvenir')),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(MBSpace.page, MBSpace.sm, MBSpace.page, MBSpace.xxl),
+          children: [
+            ClipRRect(borderRadius: BorderRadius.circular(MBRadius.card), child: _apercu(c)),
+            const SizedBox(height: MBSpace.lg),
+            MBFormSection(
+              icon: Icons.auto_stories_outlined,
+              title: 'Votre récit',
+              children: [
+                TextFormField(
+                  controller: _titreCtrl,
+                  maxLength: 200,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Titre (facultatif)',
+                    hintText: 'Ex : Le mariage de grand-père',
+                    counterText: '',
+                  ),
+                ),
+                const SizedBox(height: MBSpace.md),
+                TextFormField(
+                  controller: _recitCtrl,
+                  minLines: 4,
+                  maxLines: 10,
+                  maxLength: 5000,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Racontez',
+                    hintText: 'Qui, où, quand… ce dont vous vous souvenez.',
+                    alignLabelWithHint: true,
+                  ),
+                  validator: (v) =>
+                      (v == null || v.trim().isEmpty) ? 'Écrivez quelques mots' : null,
+                ),
+              ],
+            ),
+            const SizedBox(height: MBSpace.lg),
+            MBFormSection(
+              icon: Icons.sell_outlined,
+              title: 'Thème',
+              children: [
+                Wrap(
+                  spacing: MBSpace.sm,
+                  runSpacing: MBSpace.sm,
+                  children: [
+                    for (final t in StoryTags.values)
+                      ChoiceChip(
+                        label: Text(t),
+                        selected: _tag == t,
+                        showCheckmark: false,
+                        selectedColor: StoryTags.colorFor(t),
+                        onSelected: (_) => setState(() => _tag = t),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: MBSpace.lg),
+            MBCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: Icon(Icons.notifications_none_rounded, color: c.primary),
+                    title: const Text('Prévenir'),
+                    subtitle: Text(
+                      nb == null ? 'Toute la famille' : '$nb membre${nb > 1 ? 's' : ''}',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _membres.isEmpty ? null : _choisirDestinataires,
+                  ),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  SwitchListTile(
+                    secondary: Icon(Icons.timer_outlined, color: c.primary),
+                    title: const Text('Éphémère'),
+                    subtitle: Text(
+                      _ephemere
+                          ? 'Disparaît dans 24 heures.'
+                          : 'Reste dans les archives de la famille.',
+                    ),
+                    value: _ephemere,
+                    onChanged: (v) => setState(() => _ephemere = v),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(MBSpace.page, MBSpace.md, MBSpace.page, MBSpace.md),
+          decoration: const BoxDecoration(
+            color: MBColors.surface,
+            border: Border(top: BorderSide(color: MBColors.borderLight)),
+          ),
+          child: FilledButton.icon(
+            onPressed: _envoi ? null : _partager,
+            icon: _envoi
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Icon(Icons.send_rounded),
+            label: Text(_envoi ? 'Envoi…' : 'Partager'),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _apercu(MBThemeColors c) {
+    if (widget.mediaType == StoryMediaType.photo) {
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 320),
+        child: Image.file(
+          File(widget.mediaUrl),
+          width: double.infinity,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => Container(height: 200, color: c.bgMuted),
+        ),
+      );
+    }
+    final audio = widget.mediaType == StoryMediaType.audio;
+    return Container(
+      height: 140,
+      color: c.night,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(color: c.primary, shape: BoxShape.circle),
+            child: Icon(
+              audio ? Icons.mic_rounded : Icons.videocam_rounded,
+              color: Colors.white,
+              size: 28,
+            ),
+          ),
+          const SizedBox(height: MBSpace.sm),
+          Text(
+            audio ? 'Récit audio prêt à partager' : 'Vidéo prête à partager',
+            style: MBText.title.copyWith(color: Colors.white),
+          ),
+        ],
+      ),
+    );
   }
 }
