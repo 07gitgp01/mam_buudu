@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
-import 'package:file_picker/file_picker.dart';
 import '../models/personne.dart';
 import '../models/date_partielle.dart';
-import '../database/personne_repository.dart';
 import '../widgets/date_partielle_picker.dart';
 import '../widgets/photo_picker.dart';
+import '../widgets/mb/mb_components.dart';
+import '../theme/mb_theme.dart';
 import '../services/notification_service.dart';
 import '../services/arbre_service.dart';
 import '../services/api_service.dart';
+
 // import '../services/notification_local_service.dart';
 
 class PersonFormScreen extends StatefulWidget {
@@ -21,7 +22,6 @@ class PersonFormScreen extends StatefulWidget {
 }
 
 class _PersonFormScreenState extends State<PersonFormScreen> {
-  final PersonneRepository _personneRepo = PersonneRepository();
   // final NotificationLocalService _notificationService = NotificationLocalService();
   final Uuid _uuid = const Uuid();
   final _formKey = GlobalKey<FormState>();
@@ -32,6 +32,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
   late TextEditingController _lieuNaissanceController;
   late TextEditingController _lieuDecesController;
   late TextEditingController _biographieController;
+  late TextEditingController _notesController;
 
   String? _sexe;
   DatePartielle? _dateNaissance;
@@ -49,14 +50,15 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
 
   void _initializeControllers() {
     final personne = widget.personne;
-    
+
     _nomNaissanceController = TextEditingController(text: personne?.nomNaissance ?? '');
     _nomUsageController = TextEditingController(text: personne?.nomUsage ?? '');
     _prenomsController = TextEditingController(text: personne?.prenoms ?? '');
     _lieuNaissanceController = TextEditingController(text: personne?.lieuNaissance ?? '');
     _lieuDecesController = TextEditingController(text: personne?.lieuDeces ?? '');
     _biographieController = TextEditingController(text: personne?.biographie ?? '');
-    
+    _notesController = TextEditingController(text: personne?.notes ?? '');
+
     _sexe = personne?.sexe;
     _dateNaissance = personne?.dateNaissance;
     _dateDeces = personne?.dateDeces;
@@ -72,220 +74,216 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
     _lieuNaissanceController.dispose();
     _lieuDecesController.dispose();
     _biographieController.dispose();
+    _notesController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final c = context.mb;
+    final edition = widget.personne != null;
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.personne == null ? 'Nouvelle personne' : 'Modifier une personne'),
+        title: Text(edition ? 'Modifier le membre' : 'Nouveau membre'),
         actions: [
-          if (widget.personne != null)
+          if (edition)
             IconButton(
               onPressed: _deletePersonne,
-              icon: const Icon(Icons.delete),
+              icon: const Icon(Icons.delete_outline_rounded, color: MBColors.error),
               tooltip: 'Supprimer',
             ),
         ],
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : Form(
-              key: _formKey,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Photo
-                    Center(
-                      child: PhotoPicker(
-                        initialImagePath: _photoPath,
-                        onImageSelected: (path) {
-                          setState(() {
-                            _photoPath = path;
-                          });
-                        },
-                        size: 120,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    
-                    // Nom de naissance
-                    TextFormField(
-                      controller: _nomNaissanceController,
-                      decoration: InputDecoration(
-                        labelText: 'Nom de naissance',
-                        hintText: 'Obligatoire si pas de prénoms',
-                        border: const OutlineInputBorder(),
-                        helperText: 'Au moins le nom ou les prénoms doivent être renseignés',
-                      ),
-                      validator: (value) {
-                        final prenoms = _prenomsController.text.trim();
-                        final nom = value?.trim() ?? '';
-                        
-                        if ((nom.isEmpty) && (prenoms.isEmpty)) {
-                          return 'Le nom ou les prénoms sont obligatoires';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    
-                    // Nom d'usage
-                    TextFormField(
-                      controller: _nomUsageController,
-                      decoration: const InputDecoration(
-                        labelText: 'Nom d\'usage',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    
-                    // Prénoms
-                    TextFormField(
-                      controller: _prenomsController,
-                      decoration: InputDecoration(
-                        labelText: 'Prénoms',
-                        hintText: 'Obligatoire si pas de nom',
-                        border: const OutlineInputBorder(),
-                        helperText: 'Au moins le nom ou les prénoms doivent être renseignés',
-                      ),
-                      validator: (value) {
-                        final nom = _nomNaissanceController.text.trim();
-                        final prenoms = value?.trim() ?? '';
-                        
-                        if ((prenoms.isEmpty) && (nom.isEmpty)) {
-                          return 'Le nom ou les prénoms sont obligatoires';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    
-                    // Sexe
-                    DropdownButtonFormField<String>(
-                      decoration: const InputDecoration(
-                        labelText: 'Sexe',
-                        border: OutlineInputBorder(),
-                      ),
-                      initialValue: _sexe,
-                      items: const [
-                        DropdownMenuItem(value: 'M', child: Text('Masculin')),
-                        DropdownMenuItem(value: 'F', child: Text('Féminin')),
-                        DropdownMenuItem(value: 'X', child: Text('Autre')),
-                      ],
-                      onChanged: (value) {
-                        setState(() {
-                          _sexe = value;
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    
-                    // Date de naissance
-                    DatePartiellePicker(
-                      initialValue: _dateNaissance,
-                      onChanged: (date) {
-                        setState(() {
-                          _dateNaissance = date;
-                        });
-                      },
-                      hintText: 'Date de naissance',
-                    ),
-                    const SizedBox(height: 16),
-                    
-                    // Lieu de naissance
-                    TextFormField(
-                      controller: _lieuNaissanceController,
-                      decoration: const InputDecoration(
-                        labelText: 'Lieu de naissance',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    
-                    // Décès
-                    const Text(
-                      'Informations de décès',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 8),
-                    
-                    CheckboxListTile(
-                      title: const Text('Décédé(e)'),
-                      value: _isDecede,
-                      onChanged: (value) {
-                        setState(() {
-                          _isDecede = value ?? false;
-                          if (!_isDecede) {
-                            _dateDeces = null;
-                            _lieuDecesController.clear();
-                          }
-                        });
-                      },
-                    ),
-                    
-                    if (_isDecede) ...[
-                      const SizedBox(height: 8),
-                      DatePartiellePicker(
-                        initialValue: _dateDeces,
-                        onChanged: (date) {
-                          setState(() {
-                            _dateDeces = date;
-                          });
-                        },
-                        hintText: 'Date de décès',
-                      ),
-                      const SizedBox(height: 16),
-                      
-                      TextFormField(
-                        controller: _lieuDecesController,
-                        decoration: const InputDecoration(
-                          labelText: 'Lieu de décès',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 24),
-                    
-                    // Biographie
-                    TextFormField(
-                      controller: _biographieController,
-                      decoration: const InputDecoration(
-                        labelText: 'Biographie',
-                        border: OutlineInputBorder(),
-                        alignLabelWithHint: true,
-                      ),
-                      maxLines: 5,
-                      minLines: 3,
-                    ),
-                    const SizedBox(height: 32),
-                    
-                    // Boutons d'action
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: const Text('Annuler'),
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed: _savePersonne,
-                            child: const Text('Sauvegarder'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(MBSpace.page, 8, MBSpace.page, 12),
+        child: FilledButton.icon(
+          onPressed: _isLoading ? null : _savePersonne,
+          icon: _isLoading
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                )
+              : const Icon(Icons.check_rounded),
+          label: Text(edition ? 'Enregistrer les modifications' : 'Ajouter à l\'arbre'),
+        ),
+      ),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(MBSpace.page, 8, MBSpace.page, 24),
+          children: [
+            // ── Photo ───────────────────────────────────────────
+            Center(
+              child: PhotoPicker(
+                initialImagePath: _photoPath,
+                onImageSelected: (path) => setState(() => _photoPath = path),
+                size: 112,
               ),
             ),
+            const SizedBox(height: 6),
+            Center(child: Text('Touchez pour ajouter une photo', style: MBText.bodySmall)),
+            const SizedBox(height: MBSpace.xl),
+
+            // ── Identité ────────────────────────────────────────
+            MBFormSection(
+              icon: Icons.badge_outlined,
+              title: 'Identité',
+              subtitle: 'Le prénom ou le nom suffit.',
+              children: [
+                TextFormField(
+                  controller: _prenomsController,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Prénom(s)',
+                    hintText: 'ex. Fatoumata',
+                  ),
+                  validator: (_) => _nomOuPrenom(),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _nomNaissanceController,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom de naissance',
+                    hintText: 'ex. Kaboré',
+                  ),
+                  validator: (_) => _nomOuPrenom(),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _nomUsageController,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom d\'usage (facultatif)',
+                    hintText: 'Nom d\'épouse, surnom…',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text('Sexe', style: MBText.title),
+                const SizedBox(height: 8),
+                SegmentedButton<String?>(
+                  segments: const [
+                    ButtonSegment(value: 'M', label: Text('Homme')),
+                    ButtonSegment(value: 'F', label: Text('Femme')),
+                    ButtonSegment(value: 'X', label: Text('Autre')),
+                  ],
+                  selected: {_sexe},
+                  emptySelectionAllowed: true,
+                  showSelectedIcon: false,
+                  onSelectionChanged: (v) => setState(() => _sexe = v.isEmpty ? null : v.first),
+                  style: SegmentedButton.styleFrom(
+                    selectedBackgroundColor: c.bgMuted,
+                    selectedForegroundColor: c.primaryDark,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: MBSpace.lg),
+
+            // ── Naissance ───────────────────────────────────────
+            MBFormSection(
+              icon: Icons.cake_outlined,
+              title: 'Naissance',
+              children: [
+                DatePartiellePicker(
+                  initialValue: _dateNaissance,
+                  onChanged: (date) => setState(() => _dateNaissance = date),
+                  hintText: 'Date de naissance',
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _lieuNaissanceController,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Lieu de naissance (facultatif)',
+                    hintText: 'ex. Bobo-Dioulasso',
+                    prefixIcon: Icon(Icons.place_outlined),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: MBSpace.lg),
+
+            // ── Décès ───────────────────────────────────────────
+            MBFormSection(
+              icon: Icons.local_florist_outlined,
+              title: 'Décès',
+              trailing: Switch(
+                value: _isDecede,
+                onChanged: (value) => setState(() {
+                  _isDecede = value;
+                  if (!_isDecede) {
+                    _dateDeces = null;
+                    _lieuDecesController.clear();
+                  }
+                }),
+              ),
+              subtitle: _isDecede ? null : 'Activez si la personne est décédée.',
+              children: [
+                if (_isDecede) ...[
+                  DatePartiellePicker(
+                    initialValue: _dateDeces,
+                    onChanged: (date) => setState(() => _dateDeces = date),
+                    hintText: 'Date de décès',
+                  ),
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    controller: _lieuDecesController,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Lieu de décès (facultatif)',
+                      prefixIcon: Icon(Icons.place_outlined),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: MBSpace.lg),
+
+            // ── Histoire ────────────────────────────────────────
+            MBFormSection(
+              icon: Icons.menu_book_outlined,
+              title: 'Son histoire',
+              subtitle: 'Métier, faits marquants, souvenirs transmis…',
+              children: [
+                TextFormField(
+                  controller: _biographieController,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Biographie',
+                    alignLabelWithHint: true,
+                  ),
+                  maxLines: 6,
+                  minLines: 3,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _notesController,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes (facultatif)',
+                    alignLabelWithHint: true,
+                  ),
+                  maxLines: 4,
+                  minLines: 2,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
+  }
+
+  String? _nomOuPrenom() {
+    if (_nomNaissanceController.text.trim().isEmpty && _prenomsController.text.trim().isEmpty) {
+      return 'Indiquez au moins le prénom ou le nom';
+    }
+    return null;
   }
 
   Future<void> _savePersonne() async {
@@ -296,7 +294,9 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Accès refusé : seuls les gestionnaires et administrateurs peuvent modifier les données.'),
+            content: Text(
+              'Accès refusé : seuls les gestionnaires et administrateurs peuvent modifier les données.',
+            ),
             backgroundColor: Colors.red,
           ),
         );
@@ -314,29 +314,26 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
 
       final personne = Personne(
         id: widget.personne?.id ?? _uuid.v4(),
-        nomNaissance: _nomNaissanceController.text.trim().isEmpty 
-            ? null 
+        nomNaissance: _nomNaissanceController.text.trim().isEmpty
+            ? null
             : _nomNaissanceController.text.trim(),
-        nomUsage: _nomUsageController.text.trim().isEmpty 
-            ? null 
-            : _nomUsageController.text.trim(),
-        prenoms: _prenomsController.text.trim().isEmpty 
-            ? null 
-            : _prenomsController.text.trim(),
+        nomUsage: _nomUsageController.text.trim().isEmpty ? null : _nomUsageController.text.trim(),
+        prenoms: _prenomsController.text.trim().isEmpty ? null : _prenomsController.text.trim(),
         sexe: _sexe,
         dateNaissance: _dateNaissance,
-        lieuNaissance: _lieuNaissanceController.text.trim().isEmpty 
-            ? null 
+        lieuNaissance: _lieuNaissanceController.text.trim().isEmpty
+            ? null
             : _lieuNaissanceController.text.trim(),
-        dateDeces: _dateDeces,
+        dateDeces: _isDecede ? _dateDeces : null,
         lieuDeces: _isDecede
-            ? _lieuDecesController.text.trim().isEmpty 
-                ? null 
-                : _lieuDecesController.text.trim()
+            ? _lieuDecesController.text.trim().isEmpty
+                  ? null
+                  : _lieuDecesController.text.trim()
             : null,
-        biographie: _biographieController.text.trim().isEmpty 
-            ? null 
+        biographie: _biographieController.text.trim().isEmpty
+            ? null
             : _biographieController.text.trim(),
+        notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
         photoPath: _photoPath,
         createdAt: widget.personne?.createdAt ?? DateTime.now(),
         updatedAt: DateTime.now(),
@@ -408,10 +405,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
           'Êtes-vous sûr de vouloir supprimer cette personne ? Cette action est irréversible.',
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Annuler'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),

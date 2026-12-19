@@ -3,6 +3,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../database/personne_repository.dart';
 import '../../models/personne.dart';
 import '../../services/api_service.dart';
+import '../../theme/mb_theme.dart';
+import '../../utils/personne_ui.dart';
+import '../../widgets/mb/mb_components.dart';
 import 'create_membre_screen.dart';
 
 class MembresAdminScreen extends StatefulWidget {
@@ -30,20 +33,21 @@ class _MembresAdminScreenState extends State<MembresAdminScreen> {
   }
 
   Future<void> _load() async {
-    if (mounted) setState(() { _isLoading = true; _error = null; });
+    if (mounted)
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
 
     final prefs = await SharedPreferences.getInstance();
     _myUserId = prefs.getString('api_user_id') ?? '';
-    _myRole   = prefs.getString('api_user_role') ?? '';
+    _myRole = prefs.getString('api_user_role') ?? '';
 
     try {
-      final results = await Future.wait([
-        ApiService.getFamilleMembers(),
-        _repo.getAll(),
-      ]);
+      final results = await Future.wait([ApiService.getFamilleMembers(), _repo.getAll()]);
       if (mounted) {
         setState(() {
-          _membres   = results[0] as List<Map<String, dynamic>>;
+          _membres = results[0] as List<Map<String, dynamic>>;
           _personnes = (results[1] as List<Personne>)
             ..sort((a, b) => a.nomComplet.compareTo(b.nomComplet));
           _isLoading = false;
@@ -75,14 +79,14 @@ class _MembresAdminScreenState extends State<MembresAdminScreen> {
   Future<void> _changeRole(Map<String, dynamic> membre) async {
     final rawUser = membre['user'];
     if (rawUser == null) return;
-    final user   = Map<String, dynamic>.from(rawUser as Map);
+    final user = Map<String, dynamic>.from(rawUser as Map);
     final userId = user['id'] as String;
-    final role   = membre['role'] as String? ?? 'membre';
-    final nom    = '${user['prenom'] ?? ''} ${user['nom'] ?? ''}'.trim();
+    final role = membre['role'] as String? ?? 'membre';
+    final nom = '${user['prenom'] ?? ''} ${user['nom'] ?? ''}'.trim();
 
     if (role == 'admin' || userId == _myUserId) return;
 
-    final newRole  = role == 'gestionnaire' ? 'membre' : 'gestionnaire';
+    final newRole = role == 'gestionnaire' ? 'membre' : 'gestionnaire';
     final newLabel = newRole == 'gestionnaire' ? 'Gestionnaire' : 'Membre';
 
     final confirmed = await showDialog<bool>(
@@ -91,17 +95,14 @@ class _MembresAdminScreenState extends State<MembresAdminScreen> {
         title: const Text('Changer le rôle'),
         content: Text(
           'Passer $nom en $newLabel ?\n\n'
-          '${newRole == 'gestionnaire'
-              ? 'Il/Elle pourra créer et modifier des données.'
-              : 'Il/Elle ne pourra plus modifier les données.'}',
+          '${newRole == 'gestionnaire' ? 'Il/Elle pourra créer et modifier des données.' : 'Il/Elle ne pourra plus modifier les données.'}',
         ),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Annuler')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
           FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text('Passer en $newLabel')),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Passer en $newLabel'),
+          ),
         ],
       ),
     );
@@ -111,14 +112,13 @@ class _MembresAdminScreenState extends State<MembresAdminScreen> {
     final err = await ApiService.changeMemberRole(userId: userId, role: newRole);
     if (!mounted) return;
     if (err != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(err), backgroundColor: Colors.red));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(err), backgroundColor: Colors.red));
       setState(() => _isLoading = false);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: Text('$nom est maintenant $newLabel'),
-            backgroundColor: Colors.green),
+        SnackBar(content: Text('$nom est maintenant $newLabel'), backgroundColor: Colors.green),
       );
       _load();
     }
@@ -126,14 +126,14 @@ class _MembresAdminScreenState extends State<MembresAdminScreen> {
 
   // ── FAB : ouvrir CreateMembreScreen ─────────────────────────────────────────
 
-  Future<void> _openCreateCompte() async {
+  Future<void> _openCreateCompte([Personne? initiale]) async {
     final withAccount = _personnesWithAccount;
-    final sansCompte =
-        _personnes.where((p) => !withAccount.contains(p.id)).toList();
+    final sansCompte = _personnes.where((p) => !withAccount.contains(p.id)).toList();
     final created = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-          builder: (_) => CreateMembreScreen(sansCompte: sansCompte)),
+        builder: (_) => CreateMembreScreen(sansCompte: sansCompte, initiale: initiale),
+      ),
     );
     if (created == true) _load();
   }
@@ -142,281 +142,203 @@ class _MembresAdminScreenState extends State<MembresAdminScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = context.mb;
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Membres (${_personnes.length})'),
-        actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _load)],
-      ),
+      backgroundColor: c.bgApp,
+      appBar: AppBar(title: const Text('Rôles et accès')),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? _buildError(theme)
-              : _buildBody(theme),
+          ? MBEmptyState(
+              icon: Icons.cloud_off_rounded,
+              title: 'Chargement impossible',
+              message: _error!,
+              actionLabel: 'Réessayer',
+              onAction: _load,
+            )
+          : RefreshIndicator(onRefresh: _load, child: _corps(c)),
       floatingActionButton: _canManage
           ? FloatingActionButton.extended(
-              onPressed: _openCreateCompte,
-              icon: const Icon(Icons.person_add_outlined),
+              onPressed: () => _openCreateCompte(),
+              icon: const Icon(Icons.person_add_alt_1_rounded),
               label: const Text('Nouveau compte'),
             )
           : null,
     );
   }
 
-  Widget _buildBody(ThemeData theme) {
+  Widget _corps(MBThemeColors c) {
     final withAccount = _personnesWithAccount;
-
-    // Membres avec compte, en excluant l'utilisateur connecté
-    final avecCompte = _membres
-        .where((m) {
-          final u = m['user'] as Map?;
-          return u != null && u['id'] != _myUserId;
-        })
-        .toList();
-
-    final sansCompte =
-        _personnes.where((p) => !withAccount.contains(p.id)).toList();
-
-    final items = <Widget>[];
-
-    if (avecCompte.isNotEmpty) {
-      items.add(_sectionHeader(
-          theme, Icons.verified_user_outlined, 'Comptes actifs', avecCompte.length));
-      for (final m in avecCompte) {
-        final pid = m['personneId'] as String?;
-        final personne =
-            pid != null ? _personnes.where((p) => p.id == pid).firstOrNull : null;
-        items.add(_buildMembreTile(theme, m, personne));
-      }
-    }
-
-    if (sansCompte.isNotEmpty) {
-      items.add(_sectionHeader(
-        theme, Icons.person_outline, 'Sans compte', sansCompte.length,
-        subtitle: 'Utilisez le bouton + pour créer un accès',
-      ));
-      for (final p in sansCompte) {
-        items.add(_buildSansCompteTile(theme, p));
-      }
-    }
-
-    if (items.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.group_off, size: 64, color: theme.colorScheme.outline),
-            const SizedBox(height: 16),
-            Text("Aucun membre dans l'arbre",
-                style: theme.textTheme.titleMedium),
-          ],
-        ),
-      );
-    }
+    final avecCompte = _membres.where((m) {
+      final u = m['user'] as Map?;
+      return u != null && u['id'] != _myUserId;
+    }).toList();
+    final sansCompte = _personnes.where((p) => !withAccount.contains(p.id)).toList();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-      children: items,
+      padding: const EdgeInsets.fromLTRB(MBSpace.page, MBSpace.sm, MBSpace.page, 100),
+      children: [
+        const _Legende(),
+        const SizedBox(height: MBSpace.xl),
+        MBSectionHeader(title: 'Comptes (${avecCompte.length})'),
+        if (avecCompte.isEmpty)
+          Text('Personne d\'autre n\'a encore de compte.', style: MBText.bodySmall)
+        else
+          for (final m in avecCompte)
+            Padding(
+              padding: const EdgeInsets.only(bottom: MBSpace.sm),
+              child: _carteCompte(c, m),
+            ),
+        if (sansCompte.isNotEmpty) ...[
+          const SizedBox(height: MBSpace.xl),
+          MBSectionHeader(title: 'Sans compte (${sansCompte.length})'),
+          Text(
+            'Ces personnes de l\'arbre ne peuvent pas encore se connecter.',
+            style: MBText.bodySmall,
+          ),
+          const SizedBox(height: MBSpace.sm),
+          for (final p in sansCompte)
+            Padding(
+              padding: const EdgeInsets.only(bottom: MBSpace.sm),
+              child: _carteSansCompte(c, p),
+            ),
+        ],
+      ],
     );
   }
 
-  Widget _sectionHeader(ThemeData theme, IconData icon, String title, int count,
-      {String? subtitle}) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 16, bottom: 8),
+  Widget _carteCompte(MBThemeColors c, Map<String, dynamic> membre) {
+    final user = Map<String, dynamic>.from(membre['user'] as Map);
+    final role = membre['role'] as String? ?? 'membre';
+    final pid = membre['personneId'] as String?;
+    final personne = pid != null ? _personnes.where((p) => p.id == pid).firstOrNull : null;
+    final nom = personne?.nomComplet.isNotEmpty == true
+        ? personne!.nomComplet
+        : '${user['prenom'] ?? ''} ${user['nom'] ?? ''}'.trim();
+    final contact = (user['email'] as String?)?.isNotEmpty == true
+        ? user['email'] as String
+        : (user['telephone'] as String? ?? '');
+    final modifiable = _canManage && role != 'admin';
+    return MBCard(
+      padding: const EdgeInsets.all(MBSpace.md),
       child: Row(
         children: [
-          Icon(icon, size: 16, color: theme.colorScheme.primary),
-          const SizedBox(width: 6),
-          Text('$title ($count)',
-              style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.colorScheme.primary,
-                  fontWeight: FontWeight.w700)),
-          if (subtitle != null) ...[
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(subtitle,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.5)),
-                  overflow: TextOverflow.ellipsis),
+          MBAvatar(
+            initials: personne != null
+                ? PersonneUi.initiales(personne)
+                : (nom.isNotEmpty ? nom[0].toUpperCase() : '?'),
+            photo: personne != null ? PersonneUi.photo(personne) : null,
+            size: 44,
+          ),
+          const SizedBox(width: MBSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(nom, style: MBText.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (contact.isNotEmpty)
+                  Text(
+                    contact,
+                    style: MBText.bodySmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                const SizedBox(height: 4),
+                _RoleBadge(role: role),
+              ],
             ),
-          ],
+          ),
+          if (modifiable)
+            TextButton(
+              onPressed: () => _changeRole(membre),
+              child: Text(role == 'gestionnaire' ? 'Passer membre' : 'Passer gestionnaire'),
+            ),
         ],
       ),
     );
   }
 
-  // ── Tuile membre avec compte ──────────────────────────────────────────────────
-
-  Widget _buildMembreTile(
-      ThemeData theme, Map<String, dynamic> membre, Personne? personne) {
-    final rawUser = membre['user'];
-    if (rawUser == null) return const SizedBox.shrink();
-    final user   = Map<String, dynamic>.from(rawUser as Map);
-    final userId = user['id'] as String;
-    final role   = membre['role'] as String? ?? 'membre';
-    final nom    = personne?.nomComplet.isNotEmpty == true
-        ? personne!.nomComplet
-        : '${user['prenom'] ?? ''} ${user['nom'] ?? ''}'.trim();
-    final email  = user['email'] as String? ?? '';
-    final isAdmin = role == 'admin';
-    final initials = nom.isNotEmpty ? nom[0].toUpperCase() : '?';
-
-    return Card(
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 8),
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ListTile(
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        leading: CircleAvatar(
-          backgroundColor: theme.colorScheme.primary.withValues(alpha: 0.15),
-          child: Text(initials,
-              style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: theme.colorScheme.primary)),
-        ),
-        title: Text(nom,
-            style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (email.isNotEmpty)
-              Text(email, style: theme.textTheme.bodySmall),
-            const SizedBox(height: 4),
-            _RoleBadge(role: role),
-          ],
-        ),
-        trailing: (_canManage && !isAdmin)
-            ? _roleButton(membre, role, userId)
-            : null,
-      ),
-    );
-  }
-
-  Widget _roleButton(
-      Map<String, dynamic> membre, String role, String userId) {
-    final isGest = role == 'gestionnaire';
-    return TextButton.icon(
-      style: TextButton.styleFrom(
-        foregroundColor:
-            isGest ? Colors.orange.shade700 : Colors.green.shade700,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-      ),
-      onPressed: () => _changeRole(membre),
-      icon: Icon(
-          isGest ? Icons.arrow_downward : Icons.arrow_upward, size: 16),
-      label: Text(isGest ? 'Membre' : 'Gestionnaire',
-          style:
-              const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-    );
-  }
-
-  // ── Tuile membre SANS compte ──────────────────────────────────────────────────
-
-  Widget _buildSansCompteTile(ThemeData theme, Personne p) {
-    final initials =
-        p.nomComplet.isNotEmpty ? p.nomComplet[0].toUpperCase() : '?';
-    final sexeColor = p.sexe == 'M'
-        ? Colors.blue.shade300
-        : p.sexe == 'F'
-            ? Colors.pink.shade300
-            : theme.colorScheme.outline;
-
-    return Card(
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 8),
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.2),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-            color: theme.colorScheme.outline.withValues(alpha: 0.2)),
-      ),
-      child: ListTile(
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        leading: CircleAvatar(
-          backgroundColor: sexeColor.withValues(alpha: 0.2),
-          child: Text(initials,
-              style: TextStyle(
-                  fontWeight: FontWeight.bold, color: sexeColor)),
-        ),
-        title: Text(p.nomComplet,
-            style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (p.datesAffichage.isNotEmpty)
-              Text(p.datesAffichage, style: theme.textTheme.bodySmall),
-            const SizedBox(height: 4),
-            _RoleBadge(role: 'membre', muted: true),
-          ],
-        ),
-        trailing: Icon(Icons.lock_outline,
-            size: 18, color: theme.colorScheme.outline),
-      ),
-    );
-  }
-
-  // ── Erreur ────────────────────────────────────────────────────────────────────
-
-  Widget _buildError(ThemeData theme) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.cloud_off, size: 64, color: theme.colorScheme.error),
-              const SizedBox(height: 16),
-              Text(_error!, textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                  onPressed: _load,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Réessayer')),
-            ],
+  Widget _carteSansCompte(MBThemeColors c, Personne p) {
+    return MBCard(
+      padding: const EdgeInsets.symmetric(horizontal: MBSpace.md, vertical: MBSpace.sm),
+      child: Row(
+        children: [
+          MBAvatar(initials: PersonneUi.initiales(p), photo: PersonneUi.photo(p), size: 38),
+          const SizedBox(width: MBSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  p.nomComplet,
+                  style: MBText.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(PersonneUi.dates(p) ?? 'Date inconnue', style: MBText.bodySmall),
+              ],
+            ),
           ),
-        ),
-      );
+          if (_canManage && PersonneUi.estVivant(p))
+            TextButton.icon(
+              onPressed: () => _openCreateCompte(p),
+              icon: const Icon(Icons.key_rounded, size: 16),
+              label: const Text('Créer l\'accès'),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
-// ── Widgets ───────────────────────────────────────────────────────────────────
-
-class _RoleBadge extends StatelessWidget {
-  final String role;
-  final bool muted;
-  const _RoleBadge({required this.role, this.muted = false});
+/// Rappel des trois rôles, comme sur le web.
+class _Legende extends StatelessWidget {
+  const _Legende();
 
   @override
   Widget build(BuildContext context) {
-    final Color bg, fg;
-    final String label;
-    switch (role) {
-      case 'admin':
-        bg = Colors.red.shade50;
-        fg = Colors.red.shade700;
-        label = 'Administrateur';
-      case 'gestionnaire':
-        bg = Colors.orange.shade50;
-        fg = Colors.orange.shade800;
-        label = 'Gestionnaire';
-      default:
-        bg = muted
-            ? Theme.of(context).colorScheme.outline.withValues(alpha: 0.08)
-            : Theme.of(context).colorScheme.primary.withValues(alpha: 0.08);
-        fg = muted
-            ? Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.4)
-            : Theme.of(context).colorScheme.primary;
-        label = 'Membre';
-    }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration:
-          BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
-      child: Text(label,
-          style: TextStyle(
-              fontSize: 11, fontWeight: FontWeight.w600, color: fg)),
+    Widget ligne(String role, String texte) => Padding(
+      padding: const EdgeInsets.only(top: MBSpace.sm),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 118,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _RoleBadge(role: role),
+            ),
+          ),
+          Expanded(child: Text(texte, style: MBText.bodySmall)),
+        ],
+      ),
     );
+    return MBCard(
+      padding: const EdgeInsets.all(MBSpace.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Qui peut faire quoi ?', style: MBText.h3),
+          ligne('admin', 'Tout gérer, y compris les rôles'),
+          ligne('gestionnaire', 'Ajouter et modifier l\'arbre'),
+          ligne('membre', 'Consulter et partager des souvenirs'),
+        ],
+      ),
+    );
+  }
+}
+
+class _RoleBadge extends StatelessWidget {
+  final String role;
+  const _RoleBadge({required this.role});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mb;
+    final (libelle, icone, fg, bg) = switch (role) {
+      'admin' => ('Administrateur', Icons.shield_rounded, MBColors.terre, MBColors.terreSoft),
+      'gestionnaire' => ('Gestionnaire', Icons.edit_rounded, c.primaryDark, c.primaryBg),
+      _ => ('Membre', Icons.visibility_outlined, MBColors.textSecondary, MBColors.bgNeutral),
+    };
+    return MBPill(label: libelle, icon: icone, color: fg, background: bg, dense: true);
   }
 }

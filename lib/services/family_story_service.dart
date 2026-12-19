@@ -58,6 +58,9 @@ class FamilyStoryService {
     StoryFilter filter = StoryFilter.none,
     String? tag,
     List<String>? notifyUserIds,
+    String? titre,
+    // Faux par défaut : comme sur le web, la story reste dans les archives.
+    bool ephemere = false,
   }) async {
     try {
       final uploaded = mediaType == StoryMediaType.audio
@@ -70,10 +73,12 @@ class FamilyStoryService {
 
       final response = await ApiService.post('/api/stories', {
         'caption': caption,
+        if (titre != null && titre.isNotEmpty) 'titre': titre,
         'mediaUrl': uploaded['mediaUrl'],
         'mediaType': uploaded['mediaType'],
         'privacy': privacy.name,
-        'expiresAt': DateTime.now().add(const Duration(hours: 24)).toUtc().toIso8601String(),
+        if (ephemere)
+          'expiresAt': DateTime.now().add(const Duration(hours: 24)).toUtc().toIso8601String(),
         if (tag != null) 'tag': tag,
         // notifyUserIds absent/null = notifier toute la famille (comportement API par défaut).
         if (notifyUserIds != null) 'notifyUserIds': notifyUserIds,
@@ -133,7 +138,9 @@ class FamilyStoryService {
       final response = await ApiService.get('/api/stories/$storyId/comments');
       if (response.statusCode != 200) return;
       final list = jsonDecode(response.body) as List<dynamic>;
-      final comments = list.map((j) => StoryComment.fromApiJson(j as Map<String, dynamic>)).toList();
+      final comments = list
+          .map((j) => StoryComment.fromApiJson(j as Map<String, dynamic>))
+          .toList();
       final totalCount = comments.fold<int>(0, (sum, c) => sum + 1 + c.replies.length);
 
       final index = _stories.indexWhere((s) => s.id == storyId);
@@ -263,8 +270,14 @@ class FamilyStoryService {
   Map<String, dynamic> getStoryStats() {
     final activeStories = _stories.where((s) => !s.isExpired).toList();
     final totalViews = activeStories.fold<int>(0, (sum, story) => sum + story.viewCount);
-    final totalReactions = activeStories.fold<int>(0, (sum, story) => sum + story.displayReactionsCount);
-    final totalComments = activeStories.fold<int>(0, (sum, story) => sum + story.displayCommentsCount);
+    final totalReactions = activeStories.fold<int>(
+      0,
+      (sum, story) => sum + story.displayReactionsCount,
+    );
+    final totalComments = activeStories.fold<int>(
+      0,
+      (sum, story) => sum + story.displayCommentsCount,
+    );
 
     return {
       'activeStories': activeStories.length,

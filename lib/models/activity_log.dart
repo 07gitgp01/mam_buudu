@@ -73,8 +73,14 @@ class ActivityPage {
   final List<ActivityLogEntry> entries;
   final int page;
   final int totalPages;
+  final bool erreur; // vrai si le serveur n'a pas pu répondre
 
-  const ActivityPage({required this.entries, required this.page, required this.totalPages});
+  const ActivityPage({
+    required this.entries,
+    required this.page,
+    required this.totalPages,
+    this.erreur = false,
+  });
 
   bool get hasMore => page < totalPages;
 }
