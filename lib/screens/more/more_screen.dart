@@ -145,8 +145,8 @@ class _MoreScreenState extends State<MoreScreen> {
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: widget.onEditProfile,
-                        icon: const Icon(Icons.edit_rounded, size: 18),
-                        label: const Text('Mon profil'),
+                        icon: const Icon(Icons.family_restroom_rounded, size: 18),
+                        label: const Text('Infos famille'),
                       ),
                     ),
                     if (_isAdmin) ...[
