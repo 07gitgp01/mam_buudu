@@ -67,7 +67,12 @@ class MBTopBar extends StatelessWidget implements PreferredSizeWidget {
             padding: const EdgeInsets.symmetric(horizontal: MBSpace.page),
             child: Row(
               children: [
-                const MBLogo(),
+                // Écran ouvert par-dessus un autre (ex. l'arbre depuis une
+                // fiche) : bouton retour à la place du logo.
+                if (ModalRoute.of(context)?.canPop ?? false)
+                  const BackButton()
+                else
+                  const MBLogo(),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
