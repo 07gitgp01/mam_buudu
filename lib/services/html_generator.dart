@@ -29,8 +29,9 @@ class HtmlGenerator {
     // Table des matières
     buffer.writeln(_genererTableMatieres(toutesPersonnes));
     
-    // Arbre généalogique (placeholder pour l'image)
-    buffer.writeln(_genererSectionArbre());
+    // La page « Arbre généalogique » n'est pas encore générée (elle
+    // n'affichait qu'un texte d'attente) : elle reviendra avec la capture
+    // de l'arbre.
     
     // Fiches individuelles
     buffer.writeln(_genererFichesIndividuelles(toutesPersonnes, unionsParPersonne, enfantsParPersonne));
@@ -318,7 +319,6 @@ class HtmlGenerator {
           .compareTo('${b.prenoms} ${b.nomUsage ?? b.nomNaissance}'));
     
     buffer.writeln('      <li><a href="#page-de-garde">Page de garde</a></li>');
-    buffer.writeln('      <li><a href="#arbre">Arbre généalogique</a></li>');
     buffer.writeln('      <li><a href="#fiches">Fiches individuelles</a></li>');
     
     for (int i = 0; i < personnesTriees.length; i++) {
@@ -335,21 +335,6 @@ class HtmlGenerator {
     return buffer.toString();
   }
   
-  static String _genererSectionArbre() {
-    return '''
-      <div class="page page-break">
-        <h2 id="arbre">Arbre généalogique</h2>
-        <div class="arbre-placeholder">
-          <div style="text-align: center; margin-bottom: 20px;">
-            <img src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHZpZXdCb3g9IjAgMCA2NCA2NCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cGF0aCBkPSJNMzIgMTZjMC0zLjUtMy41LTMuNS0zLjVIMTZjLTMuNSAwLTYuNSAzLjUtNi41aDh2MjguMjQ4YzYuNS0zLjUgMTctMy41IDE3LTVoOGMtMy41IDAtNi41IDMuNS02LjUgNi41djMyaDhjMy41IDAgNi41LTMuNSA2LjUtNi41di04eiIvPjwvc3ZnPg==" alt="Icône d'arbre" style="width: 64px; height: 64px; opacity: 0.3;">
-            <p style="color: #666; font-style: italic; margin-top: 15px;">
-              L'arbre généalogique complet sera affiché ici
-            </p>
-          </div>
-        </div>
-      </div>
-    ''';
-  }
   
   static String _genererFichesIndividuelles(
     List<Personne> toutesPersonnes,
