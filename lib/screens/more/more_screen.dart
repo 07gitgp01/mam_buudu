@@ -23,6 +23,8 @@ class MoreScreen extends StatefulWidget {
   final VoidCallback onEditProfile;
   final VoidCallback onInvite;
   final VoidCallback onLogout;
+  final VoidCallback onNotifications;
+  final VoidCallback onChangePassword;
 
   const MoreScreen({
     super.key,
@@ -31,6 +33,8 @@ class MoreScreen extends StatefulWidget {
     required this.onEditProfile,
     required this.onInvite,
     required this.onLogout,
+    required this.onNotifications,
+    required this.onChangePassword,
   });
 
   @override
@@ -204,6 +208,20 @@ class _MoreScreenState extends State<MoreScreen> {
           const MBSectionHeader(title: 'Compte'),
           _Group(
             entries: [
+              if (_role != 'viewonly') ...[
+                MoreEntry(
+                  Icons.notifications_none_rounded,
+                  'Notifications',
+                  'Anniversaires et nouveautés de la famille',
+                  widget.onNotifications,
+                ),
+                MoreEntry(
+                  Icons.lock_reset_rounded,
+                  'Mot de passe',
+                  'Changer votre mot de passe',
+                  widget.onChangePassword,
+                ),
+              ],
               MoreEntry(
                 Icons.logout_rounded,
                 'Se déconnecter',

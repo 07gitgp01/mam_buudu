@@ -6,6 +6,7 @@ import '../../services/auth_local_service.dart';
 import '../../theme/mb_theme.dart';
 import '../../widgets/mb/mb_components.dart';
 import '../../widgets/phone_picker_field.dart';
+import '../../utils/questions_secretes.dart';
 
 /// Création d'une famille et de son compte administrateur.
 ///
@@ -38,14 +39,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String _telephone = '';
   String? _questionSecrete;
 
-  // Mêmes questions que le web.
-  static const List<String> _questions = [
-    'Quel est le prénom de votre mère ?',
-    'Quel est le nom de votre ville natale ?',
-    "Quel est le nom de votre animal de compagnie d'enfance ?",
-    "Quel est le prénom de votre meilleur(e) ami(e) d'enfance ?",
-    'Quel est le nom de votre école primaire ?',
-  ];
 
   @override
   void initState() {
@@ -457,7 +450,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           isExpanded: true,
           hint: const Text('Choisissez une question'),
           decoration: const InputDecoration(prefixIcon: Icon(Icons.help_outline)),
-          items: _questions
+          items: questionsSecretes
               .map(
                 (q) => DropdownMenuItem(
                   value: q,

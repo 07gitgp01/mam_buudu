@@ -25,6 +25,7 @@ class HomeActions {
   final VoidCallback addUnion;
   final VoidCallback invite;
   final VoidCallback play;
+  final VoidCallback openNotifications;
   final void Function(String personneId) openPerson;
 
   const HomeActions({
@@ -37,6 +38,7 @@ class HomeActions {
     required this.addUnion,
     required this.invite,
     required this.play,
+    required this.openNotifications,
     required this.openPerson,
   });
 }
@@ -74,6 +76,8 @@ class _HomeScreenState extends State<HomeScreen> {
   String _famille = '';
   bool _canEdit = false;
   bool _isAdmin = false;
+  int _nonLues = 0;
+  bool _consultation = true; // session « lecture seule » : pas de notifications
 
   @override
   void initState() {
@@ -99,6 +103,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (storyService.stories.isEmpty) await storyService.refresh();
     final timeline = TimelineService();
     if (timeline.events.isEmpty) await timeline.refresh();
+    final notifs = role == 'viewonly' ? null : await ApiService.getNotifications();
     if (!mounted) return;
     setState(() {
       _prenom = prenom;
@@ -110,6 +115,8 @@ class _HomeScreenState extends State<HomeScreen> {
       _toutes = toutes;
       _nbUnions = unions;
       _nbEvents = timeline.events.length;
+      _nonLues = notifs?.nonLues ?? 0;
+      _consultation = role == 'viewonly';
       _stories = storyService.stories.toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
       _loading = false;
@@ -130,6 +137,8 @@ class _HomeScreenState extends State<HomeScreen> {
         section: 'Accueil',
         userInitials: _initiales.isEmpty ? '?' : _initiales,
         onAvatarTap: a.openMore,
+        onBellTap: _consultation ? null : a.openNotifications,
+        hasUnread: _nonLues > 0,
       ),
       body: RefreshIndicator(
         onRefresh: _pullToRefresh,

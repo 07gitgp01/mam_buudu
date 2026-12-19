@@ -335,7 +335,9 @@ class ApiService {
     try {
       final response = await http
           .post(
-            Uri.parse('$_baseUrl/api/auth/reset-password'),
+            // Réinitialisation par question secrète. /reset-password attend
+            // désormais le jeton du lien reçu par e-mail.
+            Uri.parse('$_baseUrl/api/auth/reset-password-secret'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
               'email': email,
@@ -351,6 +353,82 @@ class ApiService {
       return body['error'] as String? ?? 'Erreur';
     } catch (e) {
       return 'Erreur réseau : $e';
+    }
+  }
+
+  /// Envoie un lien de réinitialisation par e-mail (comme le web).
+  /// L'API répond toujours de la même façon, que l'e-mail existe ou non.
+  static Future<String?> forgotPassword(String email) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$_baseUrl/api/auth/forgot-password'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email.trim().toLowerCase()}),
+          )
+          .timeout(_timeout);
+      if (response.statusCode == 200) return null;
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      return body['error'] as String? ?? 'Erreur';
+    } catch (e) {
+      return 'Impossible de joindre le serveur.';
+    }
+  }
+
+  /// Change le mot de passe de l'utilisateur connecté.
+  static Future<String?> changePassword({
+    required String ancien,
+    required String nouveau,
+  }) async {
+    try {
+      final response = await post('/api/auth/change-password', {
+        'ancienPassword': ancien,
+        'nouveauPassword': nouveau,
+      });
+      if (response.statusCode == 200) return null;
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      return body['error'] as String? ?? 'Erreur';
+    } catch (e) {
+      return 'Impossible de joindre le serveur.';
+    }
+  }
+
+  /// Notifications de l'utilisateur (les 30 dernières, non lues d'abord).
+  static Future<({List<Map<String, dynamic>> liste, int nonLues})?> getNotifications() async {
+    try {
+      final response = await get('/api/notifications');
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final liste = (body['notifications'] as List? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      return (liste: liste, nonLues: body['nonLues'] as int? ?? 0);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> lireNotification(String id) async {
+    try {
+      return (await patch('/api/notifications/$id/lire', {})).statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> toutLireNotifications() async {
+    try {
+      return (await patch('/api/notifications/tout-lire', {})).statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> supprimerNotification(String id) async {
+    try {
+      return (await delete('/api/notifications/$id')).statusCode == 200;
+    } catch (_) {
+      return false;
     }
   }
 

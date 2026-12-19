@@ -7,6 +7,7 @@ import '../../services/biometric_service.dart';
 import '../../services/google_auth_service.dart';
 import '../../widgets/phone_picker_field.dart';
 import 'qr_scan_screen.dart';
+import 'forgot_password_screen.dart';
 import '../../theme/mb_theme.dart';
 import '../../widgets/mb/mb_components.dart';
 
@@ -709,110 +710,11 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   // ── Reset password ────────────────────────────────────────────────────────
 
   void _showResetDialog() {
-    final emailCtrl = TextEditingController();
-    String? question;
-    final reponseCtrl = TextEditingController();
-    final newPwCtrl = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-
-    const questions = [
-      'Quel est le nom de votre premier animal de compagnie ?',
-      'Dans quelle ville êtes-vous né(e) ?',
-      'Quel est le nom de votre professeur préféré ?',
-      'Quelle est votre couleur préférée ?',
-      'Quel est le plat préféré de votre enfance ?',
-      "Quel est le nom de votre meilleure amie d'enfance ?",
-    ];
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          title: const Text('Réinitialiser le mot de passe'),
-          content: Form(
-            key: formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: emailCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Email',
-                      border: OutlineInputBorder(),
-                    ),
-                    keyboardType: TextInputType.emailAddress,
-                    validator: (v) => (v == null || v.isEmpty) ? 'Requis' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    decoration: const InputDecoration(
-                      labelText: 'Question secrète',
-                      border: OutlineInputBorder(),
-                    ),
-                    isExpanded: true,
-                    items: questions
-                        .map(
-                          (q) => DropdownMenuItem(
-                            value: q,
-                            child: Text(
-                              q,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) => setS(() => question = v),
-                    validator: (v) => v == null ? 'Requis' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: reponseCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Réponse',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) => (v == null || v.isEmpty) ? 'Requis' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: newPwCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Nouveau mot de passe',
-                      border: OutlineInputBorder(),
-                    ),
-                    obscureText: true,
-                    validator: (v) => (v == null || v.length < 8) ? 'Minimum 8 car.' : null,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
-            ElevatedButton(
-              onPressed: () async {
-                if (!formKey.currentState!.validate() || question == null) return;
-                Navigator.pop(ctx);
-                final err = await ApiService.resetPassword(
-                  email: emailCtrl.text.trim(),
-                  questionSecrete: question!,
-                  reponseSecrete: reponseCtrl.text.trim(),
-                  newPassword: newPwCtrl.text,
-                );
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(err ?? 'Mot de passe réinitialisé'),
-                      backgroundColor: err != null ? Colors.red : Colors.green,
-                    ),
-                  );
-                }
-              },
-              child: const Text('Réinitialiser'),
-            ),
-          ],
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ForgotPasswordScreen(
+          emailInitial: _tabCtrl.index == 0 ? _emailCtrl.text.trim() : null,
         ),
       ),
     );
