@@ -137,6 +137,15 @@ class HtmlGenerator {
         margin-bottom: 40px;
       }
       
+      .logo-couverture {
+        width: 96px;
+        height: 96px;
+        margin: 0 auto 24px;
+        padding: 16px;
+        background: white;
+        border-radius: 24px;
+      }
+
       .titre-couverture {
         font-size: 3em;
         font-weight: bold;
@@ -325,11 +334,22 @@ class HtmlGenerator {
     ''';
   }
   
+  /// Logo Mam Buudu (mêmes tracés que assets/images/logo.svg), écrit dans la
+  /// page pour que le livret reste un seul fichier.
+  static const String _logoSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="64" height="64" fill="none">'
+      '<path d="M35 84C21 78 15 67 15 52a16.5 16.5 0 0 1 33 0M48 52a16.5 16.5 0 0 1 33 0C81 67 75 78 61 84" '
+      'stroke="#15803D" stroke-width="12.5" stroke-linecap="round" stroke-linejoin="round"/>'
+      '<circle cx="31.5" cy="17" r="9" fill="#15803D"/>'
+      '<circle cx="64.5" cy="17" r="9" fill="#15803D"/>'
+      '<circle cx="48" cy="71" r="8.25" fill="#B45A1E"/></svg>';
+
   static String _genererPageDeGarde(Personne racine) {
     final nomComplet = '${racine.prenoms} ${racine.nomUsage ?? racine.nomNaissance}';
     
     return '''
       <div class="page couverture">
+        <div class="logo-couverture">$_logoSvg</div>
         <div class="titre-couverture">LIVRET DE FAMILLE</div>
         <div class="sous-titre-couverture">$nomComplet</div>
         <div class="sous-titre-couverture">Généalogie • ${DateTime.now().year}</div>

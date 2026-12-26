@@ -126,6 +126,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(MBSpace.page, MBSpace.sm, MBSpace.page, MBSpace.xxl),
         children: [
+          const Center(child: MBLogo(size: 64)),
+          const SizedBox(height: MBSpace.lg),
           Text(
             'Choisissez comment récupérer votre compte.',
             style: MBText.body.copyWith(color: MBColors.textSecondary),
