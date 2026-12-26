@@ -12,9 +12,13 @@ import '../database/union_repository.dart';
 import '../models/personne.dart';
 import '../models/union.dart';
 import '../services/api_service.dart';
+import '../services/arbre_ancetres.dart';
 import '../theme/mb_theme.dart';
 import '../utils/personne_ui.dart';
 import '../utils/photo.dart';
+import '../widgets/arbre_ancetres_vue.dart';
+import '../widgets/arbre_eventail_vue.dart';
+import '../widgets/arbre_liste_vue.dart';
 import '../widgets/mb/mb_components.dart';
 import '../widgets/mb/choix_personne.dart';
 import 'person_form_screen.dart';
@@ -28,13 +32,27 @@ const double _levelH = 160.0;
 const double _hGap = 22.0;
 const double _canvasPad = 80.0;
 
-enum _Vue { generations, graphe }
+enum _Vue {
+  generations('Générations', Icons.view_agenda_outlined),
+  arbre('Arbre', Icons.account_tree_outlined),
+  ancetres('Ancêtres', Icons.family_restroom_rounded),
+  eventail('Éventail', Icons.donut_large_rounded),
+  liste('Liste', Icons.table_rows_outlined);
+
+  final String libelle;
+  final IconData icone;
+  const _Vue(this.libelle, this.icone);
+
+  /// Vues qui remontent vers les ancêtres d'une personne.
+  bool get ascendante => this == ancetres || this == eventail;
+}
 
 /// Arbre familial (maquette « Family Tree »).
 ///
-/// Deux vues : « Générations » (cartes empilées par génération, lisible
-/// d'une main) et « Graphe » (arbre classique zoomable). Les personnes
-/// sans lien avec la racine choisie restent visibles en fin de liste.
+/// « Générations » (cartes empilées, lisible d'une main) et les quatre modèles
+/// du web : « Arbre » (zoomable), « Ancêtres », « Éventail » et « Liste ».
+/// Dans « Générations », les personnes sans lien avec la racine choisie
+/// restent visibles en fin de liste.
 class TreeScreen extends StatefulWidget {
   /// Personne de départ ; si elle n'existe pas, l'aîné(e) de la famille.
   final String racineId;
@@ -64,6 +82,15 @@ class _TreeScreenState extends State<TreeScreen> {
   bool _isLoading = true;
   bool _canEdit = false;
   _Vue _vue = _Vue.generations;
+
+  // Vues Ancêtres et Éventail : personne de départ à part, car la racine par
+  // défaut (l'aîné) n'a justement pas d'ancêtre connu.
+  ArbreAncetres _ascendance = ArbreAncetres(personnes: const {}, unions: const []);
+  String? _ancetresId;
+  int _nbGenerations = 5;
+  final Set<_Vue> _renversees = {};
+  bool get _renverse => _renversees.contains(_vue);
+  String get _departId => _vue.ascendante ? _ancetresId ?? _racineId : _racineId;
 
   final TransformationController _tc = TransformationController();
 
@@ -106,6 +133,8 @@ class _TreeScreenState extends State<TreeScreen> {
       }
 
       if (!_personnes.containsKey(_racineId)) _racineId = _racineParDefaut();
+      _ascendance = ArbreAncetres(personnes: _personnes, unions: _unions);
+      if (!_personnes.containsKey(_ancetresId)) _ancetresId = _ascendance.departParDefaut();
       _calculerPositions();
     } catch (e) {
       if (mounted) {
@@ -300,10 +329,25 @@ class _TreeScreenState extends State<TreeScreen> {
 
   void _centrer() {
     if (!mounted) return;
-    final pos = _positions[_racineId] ?? _positions.values.firstOrNull;
-    if (pos == null) return;
+    final brut = _positions[_racineId] ?? _positions.values.firstOrNull;
+    if (brut == null) return;
+    final pos = _affichee(brut);
     final s = MediaQuery.of(context).size;
     _tc.value = Matrix4.translationValues(s.width / 2 - pos.dx, s.height / 3 - pos.dy, 0);
+  }
+
+  /// Position à l'écran : en vue renversée, les ancêtres passent en bas.
+  Offset _affichee(Offset o) =>
+      _renversees.contains(_Vue.arbre) ? Offset(o.dx, _canvasH - o.dy) : o;
+
+  void _changerVue(_Vue v) {
+    setState(() => _vue = v);
+    if (v == _Vue.arbre) WidgetsBinding.instance.addPostFrameCallback((_) => _centrer());
+  }
+
+  void _renverser() {
+    setState(() => _renverse ? _renversees.remove(_vue) : _renversees.add(_vue));
+    if (_vue == _Vue.arbre) WidgetsBinding.instance.addPostFrameCallback((_) => _centrer());
   }
 
   void _zoom(double facteur) {
@@ -328,7 +372,7 @@ class _TreeScreenState extends State<TreeScreen> {
     String? best;
     double minDist = double.infinity;
     for (final e in _positions.entries) {
-      final dist = (tap - e.value).distance;
+      final dist = (tap - _affichee(e.value)).distance;
       if (dist < 65 && dist < minDist) {
         minDist = dist;
         best = e.key;
@@ -342,16 +386,22 @@ class _TreeScreenState extends State<TreeScreen> {
       context,
       personnes: _personnes.values.toList(),
       titre: 'Partir de…',
-      sousTitre: "L'arbre s'organise autour de la personne choisie.",
-      selectionId: _racineId,
+      sousTitre: _vue.ascendante
+          ? 'Ses parents, grands-parents et ancêtres seront affichés.'
+          : "L'arbre s'organise autour de la personne choisie.",
+      selectionId: _departId,
     );
     if (choix == null || !mounted) return;
     final id = choix.id;
+    if (_vue.ascendante) {
+      setState(() => _ancetresId = id);
+      return;
+    }
     setState(() {
       _racineId = id;
       _calculerPositions();
     });
-    if (_vue == _Vue.graphe) WidgetsBinding.instance.addPostFrameCallback((_) => _centrer());
+    if (_vue == _Vue.arbre) WidgetsBinding.instance.addPostFrameCallback((_) => _centrer());
   }
 
   // ── Build ────────────────────────────────────────
@@ -359,7 +409,7 @@ class _TreeScreenState extends State<TreeScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.mb;
-    final racine = _personnes[_racineId];
+    final racine = _personnes[_departId];
     return Scaffold(
       appBar: MBTopBar(
         section: 'Arbre familial',
@@ -392,43 +442,8 @@ class _TreeScreenState extends State<TreeScreen> {
             )
           : Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(MBSpace.page, 4, MBSpace.page, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: SegmentedButton<_Vue>(
-                          segments: const [
-                            ButtonSegment(
-                              value: _Vue.generations,
-                              label: Text('Générations'),
-                              icon: Icon(Icons.view_agenda_outlined),
-                            ),
-                            ButtonSegment(
-                              value: _Vue.graphe,
-                              label: Text('Graphe'),
-                              icon: Icon(Icons.account_tree_outlined),
-                            ),
-                          ],
-                          selected: {_vue},
-                          showSelectedIcon: false,
-                          style: SegmentedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            selectedBackgroundColor: c.primary,
-                            selectedForegroundColor: Colors.white,
-                          ),
-                          onSelectionChanged: (v) {
-                            setState(() => _vue = v.first);
-                            if (_vue == _Vue.graphe) {
-                              WidgetsBinding.instance.addPostFrameCallback((_) => _centrer());
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (racine != null)
+                _SelecteurVue(vue: _vue, onChanged: _changerVue),
+                if (racine != null && _vue != _Vue.liste)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(MBSpace.page, 0, MBSpace.page, 8),
                     child: Row(
@@ -444,7 +459,8 @@ class _TreeScreenState extends State<TreeScreen> {
                                   text: racine.nomComplet,
                                   style: MBText.label.copyWith(color: c.primaryDark),
                                 ),
-                                TextSpan(text: ' · ${_personnes.length} membres'),
+                                if (!_vue.ascendante)
+                                  TextSpan(text: ' · ${_personnes.length} membres'),
                               ],
                             ),
                             style: MBText.bodySmall,
@@ -457,9 +473,74 @@ class _TreeScreenState extends State<TreeScreen> {
                       ],
                     ),
                   ),
-                Expanded(child: _vue == _Vue.generations ? _buildGenerations() : _buildGraphe()),
+                if (_vue != _Vue.liste && _vue != _Vue.generations) _buildOptions(),
+                Expanded(
+                  child: switch (_vue) {
+                    _Vue.generations => _buildGenerations(),
+                    _Vue.arbre => _buildGraphe(),
+                    _Vue.ancetres || _Vue.eventail => _buildAscendance(),
+                    _Vue.liste => ArbreListeVue(
+                      personnes: _personnes.values,
+                      onTap: (p) => _ouvrir(p.id),
+                      onRefresh: _charger,
+                    ),
+                  },
+                ),
               ],
             ),
+    );
+  }
+
+  // ── Vues « Ancêtres » et « Éventail » ───────────
+
+  Widget _buildAscendance() {
+    final noeud = _ascendance.construire(_departId, generations: _nbGenerations);
+    if (noeud == null) return const SizedBox.shrink();
+    void ouvrir(Personne p) => _ouvrir(p.id);
+    return _vue == _Vue.ancetres
+        ? ArbreAncetresVue(racine: noeud, renverse: _renverse, onTap: ouvrir)
+        : ArbreEventailVue(racine: noeud, renverse: _renverse, onTap: ouvrir);
+  }
+
+  /// Vue renversée et, pour les ancêtres, nombre de générations.
+  Widget _buildOptions() {
+    final c = context.mb;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(MBSpace.page, 0, MBSpace.page, 8),
+      child: Wrap(
+        spacing: 8,
+        children: [
+          FilterChip(
+            label: const Text('Vue renversée'),
+            avatar: Icon(
+              _vue == _Vue.arbre ? Icons.swap_vert_rounded : Icons.swap_horiz_rounded,
+              size: 18,
+              color: c.primaryDark,
+            ),
+            showCheckmark: false,
+            selected: _renverse,
+            backgroundColor: Colors.white,
+            selectedColor: c.primaryBorder,
+            onSelected: (_) => _renverser(),
+          ),
+          if (_vue.ascendante)
+            PopupMenuButton<int>(
+              tooltip: 'Nombre de générations',
+              initialValue: _nbGenerations,
+              onSelected: (n) => setState(() => _nbGenerations = n),
+              itemBuilder: (_) => [
+                for (final n in const [3, 4, 5, 6])
+                  PopupMenuItem(value: n, child: Text('$n générations')),
+              ],
+              // Le menu gère l'appui : la puce ne sert que d'apparence.
+              child: Chip(
+                label: Text('$_nbGenerations générations'),
+                avatar: Icon(Icons.expand_more_rounded, size: 18, color: c.primaryDark),
+                backgroundColor: Colors.white,
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -673,7 +754,7 @@ class _TreeScreenState extends State<TreeScreen> {
     return null;
   }
 
-  // ── Vue « Graphe » ──────────────────────────────
+  // ── Vue « Arbre » ──────────────────────────────
 
   Widget _buildGraphe() {
     final c = context.mb;
@@ -696,6 +777,7 @@ class _TreeScreenState extends State<TreeScreen> {
                     primary: c.primary,
                     primaryDark: c.primaryDark,
                     positions: _positions,
+                    renverse: _renversees.contains(_Vue.arbre),
                     personnes: _personnes,
                     unions: _unions,
                     images: _images,
@@ -777,6 +859,43 @@ class _TreeScreenState extends State<TreeScreen> {
       Text(label, style: MBText.bodySmall.copyWith(fontSize: 11)),
     ],
   );
+}
+
+/// Choix du modèle d'arbre, sur une ligne qui défile.
+class _SelecteurVue extends StatelessWidget {
+  final _Vue vue;
+  final ValueChanged<_Vue> onChanged;
+  const _SelecteurVue({required this.vue, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mb;
+    return SizedBox(
+      height: 56,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: MBSpace.page),
+        children: [
+          for (final v in _Vue.values)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(v.libelle),
+                avatar: Icon(v.icone, size: 18, color: v == vue ? Colors.white : c.primaryDark),
+                showCheckmark: false,
+                selected: v == vue,
+                backgroundColor: Colors.white,
+                selectedColor: c.primary,
+                labelStyle: MBText.label.copyWith(
+                  color: v == vue ? Colors.white : MBColors.textPrimary,
+                ),
+                onSelected: (_) => onChanged(v),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 // ──────────────────────────────────────────────
@@ -1069,8 +1188,10 @@ class _ArbrePainter extends CustomPainter {
   final String racineId;
   final Color primary;
   final Color primaryDark;
+  final bool renverse;
 
   _ArbrePainter({
+    required this.renverse,
     required this.primary,
     required this.primaryDark,
     required this.positions,
@@ -1083,8 +1204,16 @@ class _ArbrePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     _drawBackground(canvas, size);
+    // Vue renversée : les traits sont retournés, les cartes seulement
+    // déplacées pour que leur texte reste lisible.
+    canvas.save();
+    if (renverse) {
+      canvas.translate(0, size.height);
+      canvas.scale(1, -1);
+    }
     _drawConnections(canvas);
-    _drawNodes(canvas);
+    canvas.restore();
+    _drawNodes(canvas, size);
   }
 
   // ── Fond à points ────────────────────────────
@@ -1171,7 +1300,7 @@ class _ArbrePainter extends CustomPainter {
 
   // ── Nœuds ─────────────────────────────────────
 
-  void _drawNodes(Canvas canvas) {
+  void _drawNodes(Canvas canvas, Size size) {
     // Racine dessinée en dernier (au premier plan)
     final entries = positions.entries.toList()
       ..sort(
@@ -1183,14 +1312,14 @@ class _ArbrePainter extends CustomPainter {
       );
     for (final e in entries) {
       final p = personnes[e.key];
-      if (p != null) _drawPersonne(canvas, p, isRacine: e.key == racineId);
+      if (p != null) {
+        final pos = renverse ? Offset(e.value.dx, size.height - e.value.dy) : e.value;
+        _drawPersonne(canvas, p, pos, isRacine: e.key == racineId);
+      }
     }
   }
 
-  void _drawPersonne(Canvas canvas, Personne p, {required bool isRacine}) {
-    final pos = positions[p.id];
-    if (pos == null) return;
-
+  void _drawPersonne(Canvas canvas, Personne p, Offset pos, {required bool isRacine}) {
     final l = pos.dx - _nodeW / 2;
     final t = pos.dy - _nodeH / 2;
     final r = pos.dx + _nodeW / 2;
@@ -1366,5 +1495,6 @@ class _ArbrePainter extends CustomPainter {
       old.positions != positions ||
       old.unions != unions ||
       old.images != images ||
+      old.renverse != renverse ||
       old.racineId != racineId;
 }
