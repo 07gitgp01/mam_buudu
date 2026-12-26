@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../services/api_service.dart';
+import '../../widgets/mb/mb_components.dart';
 import '../../widgets/phone_picker_field.dart';
 
 /// Affiché lors de la première connexion d'un compte créé par l'admin.
@@ -67,6 +68,9 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const Center(child: MBLogo(size: 64)),
+              const SizedBox(height: 24),
+
               // Explication
               Container(
                 padding: const EdgeInsets.all(16),
