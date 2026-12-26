@@ -19,7 +19,12 @@ const double _largeurMax = 560;
 class PlanTarif {
   final String nom;
   final String label;
+
+  /// FCFA par mois.
   final int prix;
+
+  /// FCFA pour 12 mois, calculé par l'API ; absent si l'offre n'est pas ouverte.
+  final int? prixAnnuel;
   final List<String> points;
 
   const PlanTarif({
@@ -27,12 +32,14 @@ class PlanTarif {
     required this.label,
     required this.prix,
     required this.points,
+    this.prixAnnuel,
   });
 
   factory PlanTarif.fromJson(Map<String, dynamic> j) => PlanTarif(
     nom: j['nom'] as String,
     label: j['label'] as String,
     prix: (j['prix'] as num).toInt(),
+    prixAnnuel: (j['prixAnnuel'] as num?)?.toInt(),
     points: (j['features'] as List? ?? const []).cast<String>(),
   );
 }
@@ -873,21 +880,48 @@ class LandingGalerie extends StatelessWidget {
 
 // ── Tarifs ─────────────────────────────────────────────────────────────
 
-class LandingTarifs extends StatelessWidget {
+class LandingTarifs extends StatefulWidget {
   final List<PlanTarif> plans;
   final VoidCallback onChoisir;
   const LandingTarifs({super.key, required this.plans, required this.onChoisir});
 
   @override
+  State<LandingTarifs> createState() => _LandingTarifsState();
+}
+
+class _LandingTarifsState extends State<LandingTarifs> {
+  bool _annee = false;
+
+  /// Un plan payant avec prix annuel, ou null : le choix Mois / Année est alors masqué.
+  PlanTarif? get _planAnnuel {
+    for (final p in widget.plans) {
+      if (p.prix > 0 && (p.prixAnnuel ?? 0) > 0) return p;
+    }
+    return null;
+  }
+
+  int _montant(PlanTarif p) => _annee ? p.prixAnnuel ?? p.prix : p.prix;
+
+  @override
   Widget build(BuildContext context) {
     final c = context.mb;
+    final ref = _planAnnuel;
+    final offerts = ref == null ? 0 : 12 - (ref.prixAnnuel! / ref.prix).ceil();
     return _Section(
       fond: _sable,
       surtitre: 'Tarifs',
       titre: 'Un plan pour chaque famille',
       texte: 'Commencez gratuitement, évoluez quand votre arbre grandit.',
       children: [
-        for (final p in plans)
+        if (ref != null) ...[
+          _ChoixPeriode(
+            annee: _annee,
+            moisOfferts: offerts,
+            onChange: (v) => setState(() => _annee = v),
+          ),
+          const SizedBox(height: 20),
+        ],
+        for (final p in widget.plans)
           Container(
             margin: const EdgeInsets.only(bottom: 18),
             padding: const EdgeInsets.all(24),
@@ -927,12 +961,12 @@ class LandingTarifs extends StatelessWidget {
                   TextSpan(
                     text: p.prix == 0
                         ? 'Gratuit'
-                        : '${NumberFormat.decimalPattern('fr_FR').format(p.prix)} FCFA',
+                        : '${NumberFormat.decimalPattern('fr_FR').format(_montant(p))} FCFA',
                     style: MBText.display.copyWith(fontSize: 28),
                     children: [
                       if (p.prix > 0)
                         TextSpan(
-                          text: ' /mois',
+                          text: _annee && p.prixAnnuel != null ? ' /an' : ' /mois',
                           style: MBText.bodySmall.copyWith(fontSize: 13, letterSpacing: 0),
                         ),
                     ],
@@ -955,7 +989,7 @@ class LandingTarifs extends StatelessWidget {
                   ),
                 const SizedBox(height: 10),
                 FilledButton(
-                  onPressed: onChoisir,
+                  onPressed: widget.onChoisir,
                   style: p.nom == 'premium'
                       ? null
                       : FilledButton.styleFrom(
@@ -963,12 +997,90 @@ class LandingTarifs extends StatelessWidget {
                           foregroundColor: c.primaryDark,
                           side: BorderSide(color: c.primaryBorder),
                         ),
-                  child: Text(p.prix == 0 ? 'Commencer gratuitement' : 'Choisir ce plan'),
+                  child: Text(
+                    p.prix == 0 ? 'Commencer gratuitement' : 'Choisir ce plan',
+                    textAlign: TextAlign.center,
+                  ),
                 ),
               ],
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Bascule « Au mois / À l'année », avec les mois offerts.
+class _ChoixPeriode extends StatelessWidget {
+  final bool annee;
+  final int moisOfferts;
+  final ValueChanged<bool> onChange;
+  const _ChoixPeriode({required this.annee, required this.moisOfferts, required this.onChange});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: _filet),
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Row(
+        children: [
+          Expanded(child: _option(context, 'Au mois', null, false)),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _option(
+              context,
+              'À l\'année',
+              moisOfferts > 0 ? '$moisOfferts mois offerts' : null,
+              true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _option(BuildContext context, String titre, String? note, bool valeur) {
+    final actif = annee == valeur;
+    return Semantics(
+      button: true,
+      selected: actif,
+      child: Material(
+        color: actif ? context.mb.primaryDark : Colors.transparent,
+        borderRadius: BorderRadius.circular(23),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(23),
+          onTap: () => onChange(valeur),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 50),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    titre,
+                    textAlign: TextAlign.center,
+                    style: MBText.title.copyWith(color: actif ? Colors.white : _texteDoux),
+                  ),
+                  if (note != null)
+                    Text(
+                      note,
+                      textAlign: TextAlign.center,
+                      style: MBText.bodySmall.copyWith(
+                        color: actif ? MBColors.terreClaire : MBColors.terre,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
