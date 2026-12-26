@@ -531,13 +531,13 @@ class RewardStatsWidget extends StatelessWidget {
           const SizedBox(height: 16),
           
           // Récompenses par rareté
-          _buildRarityBreakdown(unlockedRewards),
+          _buildRarityBreakdown(context, unlockedRewards),
           
           const SizedBox(height: 16),
           
           // Badges équipés
           if (inventory.equippedBadges.isNotEmpty)
-            _buildEquippedBadges(),
+            _buildEquippedBadges(context),
         ],
       ),
     );
@@ -581,7 +581,7 @@ class RewardStatsWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildRarityBreakdown(List<FamilyReward> rewards) {
+  Widget _buildRarityBreakdown(BuildContext context, List<FamilyReward> rewards) {
     final rarityCounts = <RewardRarity, int>{};
     for (final reward in rewards) {
       rarityCounts[reward.rarity] = (rarityCounts[reward.rarity] ?? 0) + 1;
@@ -637,7 +637,7 @@ class RewardStatsWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildEquippedBadges() {
+  Widget _buildEquippedBadges(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
