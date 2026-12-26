@@ -8,7 +8,7 @@ import '../database/personne_repository.dart';
 import '../widgets/date_partielle_picker.dart';
 import '../widgets/multi_select_chip.dart';
 import '../services/notification_service.dart';
-import '../services/sync_service.dart';
+import '../services/arbre_service.dart';
 import '../services/api_service.dart';
 
 class UnionFormScreen extends StatefulWidget {
@@ -347,75 +347,24 @@ class _UnionFormScreenState extends State<UnionFormScreen> {
             : _notesController.text.trim(),
       );
       
-      print('Union créée: ${union.id} - ${union.type}');
-
+      // En ligne d'abord : l'union part au serveur, puis le cache est mis à jour.
+      // En modification, on garde les enfants déjà rattachés.
+      final aEnvoyer = Union(
+        id: union.id,
+        type: union.type,
+        dateDebut: union.dateDebut,
+        lieuDebut: union.lieuDebut,
+        dateFin: union.dateFin,
+        lieuFin: union.lieuFin,
+        notes: union.notes,
+        parentIds: _participants.map((p) => p.id).toList(),
+        enfantIds: widget.union?.enfantIds ?? const [],
+      );
       if (widget.union == null) {
-        // Création
-        print('📝 Création d\'une nouvelle union...');
-        final unionId = await _unionRepo.insert(union);
-        print('✅ Union insérée avec ID: $unionId');
-        
-        // Ajouter les participants
-        for (int i = 0; i < _participants.length; i++) {
-          print('  Ajout participant ${i+1}: ${_participants[i].nomComplet}');
-          await _unionRepo.ajouterParticipant(
-            unionId,
-            _participants[i].id,
-            role: 'conjoint',
-            ordre: i,
-          );
-        }
-        print('✅ Tous les participants ajoutés');
-        SyncService().pushUnion(
-          Union(
-            id: unionId,
-            type: union.type,
-            dateDebut: union.dateDebut,
-            lieuDebut: union.lieuDebut,
-            dateFin: union.dateFin,
-            lieuFin: union.lieuFin,
-            notes: union.notes,
-            parentIds: _participants.map((p) => p.id).toList(),
-            enfantIds: const [],
-          ),
-          operation: 'create',
-        ).ignore();
+        await ArbreService().creerUnion(aEnvoyer);
         NotificationService.showSuccess('Union créée avec succès !');
       } else {
-        // Modification
-        print('✏️ Modification de l\'union existante...');
-        await _unionRepo.update(union);
-        print('✅ Union mise à jour');
-        
-        // Supprimer tous les participants existants
-        await _unionRepo.retirerTousParticipants(union.id);
-        print('🗑️ Anciens participants supprimés');
-        
-        // Recréer les participants
-        for (final participant in _participants) {
-          print('  Re-ajout participant: ${participant.nomComplet}');
-          await _unionRepo.ajouterParticipant(
-            union.id,
-            participant.id,
-            role: 'conjoint',
-            ordre: _participants.indexOf(participant),
-          );
-        }
-        print('✅ Participants recréés');
-        SyncService().pushUnion(
-          Union(
-            id: union.id,
-            type: union.type,
-            dateDebut: union.dateDebut,
-            lieuDebut: union.lieuDebut,
-            dateFin: union.dateFin,
-            lieuFin: union.lieuFin,
-            notes: union.notes,
-            parentIds: _participants.map((p) => p.id).toList(),
-            enfantIds: const [],
-          ),
-          operation: 'update',
-        ).ignore();
+        await ArbreService().modifierUnion(aEnvoyer);
         NotificationService.showSuccess('Union mise à jour avec succès !');
       }
 
@@ -470,8 +419,7 @@ class _UnionFormScreenState extends State<UnionFormScreen> {
 
     if (confirmed == true && widget.union != null) {
       try {
-        await _unionRepo.delete(widget.union!.id);
-        SyncService().deleteUnion(widget.union!.id).ignore();
+        await ArbreService().supprimerUnion(widget.union!.id);
         if (mounted) {
           Navigator.pop(context, true);
         }

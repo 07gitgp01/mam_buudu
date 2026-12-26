@@ -12,7 +12,7 @@ import '../stories/family_stories_screen.dart';
 import '../screens/timeline_screen.dart';
 import '../screens/family_games_screen.dart';
 import '../services/auth_local_service.dart';
-import '../services/sync_service.dart';
+import '../services/arbre_service.dart';
 import '../services/api_service.dart';
 import '../screens/admin/membres_admin_screen.dart';
 import '../screens/wizard_screen.dart';
@@ -141,7 +141,7 @@ class _FamilyNavigationState extends State<FamilyNavigation>
     HapticFeedback.mediumImpact();
     setState(() => _isSyncing = true);
     try {
-      await SyncService().pullChanges();
+      await ArbreService().rafraichir();
       if (mounted) setState(() => _isSyncing = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -158,8 +158,13 @@ class _FamilyNavigationState extends State<FamilyNavigation>
           ),
         );
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) setState(() => _isSyncing = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString()), backgroundColor: Colors.orange),
+        );
+      }
     }
   }
 
@@ -167,8 +172,8 @@ class _FamilyNavigationState extends State<FamilyNavigation>
     final token = await ApiService.getToken();
     if (token == null) return;
     try {
-      await SyncService().pullChanges();
-      // Rafraîchit l'UI après le pull
+      await ArbreService().rafraichir();
+      // Rafraîchit l'UI après le chargement
       if (mounted) setState(() {});
     } catch (_) {}
   }
@@ -500,16 +505,6 @@ class _FamilyNavigationState extends State<FamilyNavigation>
                     ),
                     const SizedBox(height: 8),
                   ],
-
-                  _buildMenuItem(
-                    icon: Icons.cloud_upload_outlined,
-                    title: 'Migrer vers le cloud',
-                    subtitle: 'Envoyer les données locales au serveur',
-                    onTap: () {
-                      Navigator.pop(context);
-                      _syncMigrate();
-                    },
-                  ),
 
                   const SizedBox(height: 8),
 
@@ -951,59 +946,6 @@ class _FamilyNavigationState extends State<FamilyNavigation>
   }
 
   /// Migration des données locales vers le cloud
-  Future<void> _syncMigrate() async {
-    final token = await ApiService.getToken();
-    if (!mounted) return;
-
-    if (token == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Connexion serveur requise. Reconnectez-vous.'),
-          backgroundColor: Colors.orange,
-        ),
-      );
-      return;
-    }
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const AlertDialog(
-        title: Text('Sync en cours...'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 16),
-            Text('Envoi vers le serveur...'),
-          ],
-        ),
-      ),
-    );
-
-    try {
-      final result = await SyncService().migrateLocalData();
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(result.summary),
-          backgroundColor: result.isSuccess ? Colors.green : Colors.orange,
-          duration: const Duration(seconds: 4),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Erreur sync : $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
-  }
-
   /// Afficher la boîte de dialogue de déconnexion
   void _showLogoutDialog() {
     showDialog(

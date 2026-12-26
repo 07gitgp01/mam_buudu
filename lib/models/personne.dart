@@ -62,13 +62,9 @@ class Personne {
       nomUsage: map['nom_usage'] as String?,
       prenoms: map['prenoms'] as String?,
       sexe: map['sexe'] as String?,
-      dateNaissance: map['date_naissance'] != null 
-          ? DatePartielle.fromString(map['date_naissance'] as String)
-          : null,
+      dateNaissance: DatePartielle.tryParse(map['date_naissance'] as String?),
       lieuNaissance: map['lieu_naissance'] as String?,
-      dateDeces: map['date_deces'] != null
-          ? DatePartielle.fromString(map['date_deces'] as String)
-          : null,
+      dateDeces: DatePartielle.tryParse(map['date_deces'] as String?),
       lieuDeces: map['lieu_deces'] as String?,
       biographie: map['biographie'] as String?,
       notes: map['notes'] as String?,
@@ -85,9 +81,9 @@ class Personne {
       'nom_usage': nomUsage,
       'prenoms': prenoms,
       'sexe': sexe,
-      'date_naissance': dateNaissance?.toString(),
+      'date_naissance': dateNaissance?.toStorage(),
       'lieu_naissance': lieuNaissance,
-      'date_deces': dateDeces?.toString(),
+      'date_deces': dateDeces?.toStorage(),
       'lieu_deces': lieuDeces,
       'biographie': biographie,
       'notes': notes,

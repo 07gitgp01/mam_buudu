@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as path;
+import '../utils/photo.dart';
 
 class PhotoPicker extends StatefulWidget {
   final String? initialImagePath;
@@ -44,10 +45,10 @@ class _PhotoPickerState extends State<PhotoPicker> {
             color: Colors.grey[200],
             border: Border.all(color: Colors.grey[300]!),
           ),
-          child: _imagePath != null && _imagePath!.isNotEmpty
+          child: photoProvider(_imagePath) != null
               ? ClipOval(
-                  child: Image.file(
-                    File(_imagePath!),
+                  child: Image(
+                    image: photoProvider(_imagePath)!,
                     width: widget.size,
                     height: widget.size,
                     fit: BoxFit.cover,

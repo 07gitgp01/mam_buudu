@@ -876,7 +876,7 @@ class RewardLeaderboardWidget extends StatelessWidget {
       case 3:
         return Colors.brown;
       default:
-        return const Color(0xFF6366F1); // Primary color
+        return FamilyConnectTheme.primaryColor; // Primary color
     }
   }
 }

@@ -7,7 +7,7 @@ import '../database/personne_repository.dart';
 import '../widgets/date_partielle_picker.dart';
 import '../widgets/photo_picker.dart';
 import '../services/notification_service.dart';
-import '../services/sync_service.dart';
+import '../services/arbre_service.dart';
 import '../services/api_service.dart';
 // import '../services/notification_local_service.dart';
 
@@ -342,13 +342,12 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
         updatedAt: DateTime.now(),
       );
 
+      // En ligne d'abord : la personne part au serveur, puis le cache est mis à jour.
       if (widget.personne == null) {
-        await _personneRepo.insert(personne);
-        SyncService().pushPersonne(personne, operation: 'create').ignore();
+        await ArbreService().creerPersonne(personne);
         _showSuccessSnackBar('Personne créée avec succès !');
       } else {
-        await _personneRepo.update(personne);
-        SyncService().pushPersonne(personne, operation: 'update').ignore();
+        await ArbreService().modifierPersonne(personne);
         _showSuccessSnackBar('Personne mise à jour avec succès !');
       }
 
@@ -357,7 +356,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
         Navigator.pop(context, personne.id);
       }
     } catch (e) {
-      _showErrorSnackBar('Erreur lors de la sauvegarde: $e');
+      _showErrorSnackBar(e is ArbreException ? e.message : 'Erreur lors de la sauvegarde: $e');
     } finally {
       if (mounted) {
         setState(() {
@@ -424,8 +423,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
 
     if (confirmed == true && widget.personne != null) {
       try {
-        await _personneRepo.delete(widget.personne!.id);
-        SyncService().deletePersonne(widget.personne!.id).ignore();
+        await ArbreService().supprimerPersonne(widget.personne!.id);
         NotificationService.showSuccess('Personne supprimée avec succès !');
         if (mounted) {
           Navigator.pop(context, true);

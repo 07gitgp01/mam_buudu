@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../models/personne.dart';
 import '../models/date_partielle.dart';
+import '../utils/photo.dart';
 
 class ModernPersonCard extends StatelessWidget {
   final Personne personne;
@@ -55,11 +56,11 @@ class ModernPersonCard extends StatelessWidget {
                     color: Theme.of(context).colorScheme.primary.withOpacity(0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: personne.photoPath != null && personne.photoPath!.isNotEmpty
+                  child: photoProvider(personne.photoPath) != null
                       ? ClipRRect(
                           borderRadius: BorderRadius.circular(12),
-                          child: Image.asset(
-                            personne.photoPath!,
+                          child: Image(
+                            image: photoProvider(personne.photoPath)!,
                             fit: BoxFit.cover,
                             errorBuilder: (context, error, stackTrace) {
                               return _buildDefaultAvatar(context);

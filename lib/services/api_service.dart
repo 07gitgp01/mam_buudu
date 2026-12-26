@@ -18,6 +18,8 @@ class ApiService {
   static const String _baseUrl = 'https://mam-buudu-api.onrender.com';
   static const Duration _timeout = Duration(seconds: 15);
 
+  static String get baseUrl => _baseUrl;
+
   // ── Token JWT ────────────────────────────────────────────────────────────────
 
   static Future<String?> getToken() async {

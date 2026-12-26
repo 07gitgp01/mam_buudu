@@ -3,8 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/personne.dart';
 import '../models/union.dart';
 import '../database/personne_repository.dart';
-import '../database/union_repository.dart';
-import '../database/filiation_repository.dart';
+import '../services/arbre_service.dart';
 import '../utils/uuid_generator.dart';
 import 'person_form_screen.dart';
 
@@ -17,8 +16,6 @@ class WizardScreen extends StatefulWidget {
 
 class _WizardScreenState extends State<WizardScreen> {
   final PersonneRepository _personneRepo = PersonneRepository();
-  final UnionRepository _unionRepo = UnionRepository();
-  final FiliationRepository _filiationRepo = FiliationRepository();
   
   int _currentStep = 0;
   bool _isLoading = false;
@@ -393,76 +390,40 @@ class _WizardScreenState extends State<WizardScreen> {
     }
   }
 
+  /// Le formulaire de personne enregistre déjà la personne sur le serveur
+  /// et renvoie son id : on la relit depuis le cache.
+  Future<Personne?> _lirePersonne(dynamic result) async {
+    if (result is Personne) return result;
+    if (result is String) return _personneRepo.getById(result);
+    return null;
+  }
+
+  /// Les personnes sont déjà sur le serveur : il ne reste qu'à créer les unions
+  /// (parents et couple) avec leurs enfants.
   Future<void> _saveAllData() async {
-    // Sauvegarder moi
-    if (_moi != null) {
-      await _personneRepo.insert(_moi!);
-    }
-    
-    // Sauvegarder parents et leur union
+    final arbre = ArbreService();
+
     if (_pere != null && _mere != null) {
-      await _personneRepo.insert(_pere!);
-      await _personneRepo.insert(_mere!);
-      
-      _unionParents = Union(
+      _unionParents = await arbre.creerUnion(Union(
         id: generateUuid(),
         type: 'mariage',
-        dateDebut: null,
-        lieuDebut: null,
-        dateFin: null,
-        lieuFin: null,
-        notes: 'Parents de ${_moi!.nomComplet}',
-      );
-      await _unionRepo.insert(_unionParents!);
-      
-      // Lier les parents à l'union
-      await _unionRepo.ajouterParticipant(_unionParents!.id, _pere!.id, role: 'conjoint', ordre: 1);
-      await _unionRepo.ajouterParticipant(_unionParents!.id, _mere!.id, role: 'conjointe', ordre: 2);
-      
-      // Lier moi à l'union des parents
-      if (_moi != null) {
-        await _filiationRepo.ajouterEnfantAUnion(_moi!.id, _unionParents!.id, typeLien: 'biologique', ordre: 1);
-      }
+        notes: _moi != null ? 'Parents de ${_moi!.nomComplet}' : null,
+        parentIds: [_pere!.id, _mere!.id],
+        enfantIds: [
+          if (_moi != null) _moi!.id,
+          ..._freresSoeurs.map((p) => p.id),
+        ],
+      ));
     }
-    
-    // Sauvegarder frères et sœurs
-    for (int i = 0; i < _freresSoeurs.length; i++) {
-      final frereSoeur = _freresSoeurs[i];
-      await _personneRepo.insert(frereSoeur);
-      
-      if (_unionParents != null) {
-        await _filiationRepo.ajouterEnfantAUnion(frereSoeur.id, _unionParents!.id, typeLien: 'biologique', ordre: i + 2);
-      }
-    }
-    
-    // Sauvegarder conjoint et union
+
     if (_conjoint != null && _moi != null) {
-      await _personneRepo.insert(_conjoint!);
-      
-      _unionConjoint = Union(
+      _unionConjoint = await arbre.creerUnion(Union(
         id: generateUuid(),
         type: 'mariage',
-        dateDebut: null,
-        lieuDebut: null,
-        dateFin: null,
-        lieuFin: null,
         notes: 'Union de ${_moi!.nomComplet}',
-      );
-      await _unionRepo.insert(_unionConjoint!);
-      
-      // Lier moi et conjoint à l'union
-      await _unionRepo.ajouterParticipant(_unionConjoint!.id, _moi!.id, role: 'conjoint', ordre: 1);
-      await _unionRepo.ajouterParticipant(_unionConjoint!.id, _conjoint!.id, role: 'conjointe', ordre: 2);
-    }
-    
-    // Sauvegarder enfants
-    for (int i = 0; i < _enfants.length; i++) {
-      final enfant = _enfants[i];
-      await _personneRepo.insert(enfant);
-      
-      if (_unionConjoint != null) {
-        await _filiationRepo.ajouterEnfantAUnion(enfant.id, _unionConjoint!.id, typeLien: 'biologique', ordre: i + 1);
-      }
+        parentIds: [_moi!.id, _conjoint!.id],
+        enfantIds: _enfants.map((p) => p.id).toList(),
+      ));
     }
   }
 
@@ -472,8 +433,9 @@ class _WizardScreenState extends State<WizardScreen> {
       context,
       MaterialPageRoute(builder: (context) => const PersonFormScreen()),
     );
-    if (result != null && result is Personne) {
-      setState(() => _moi = result);
+    final p = await _lirePersonne(result);
+    if (p != null) {
+      setState(() => _moi = p);
     }
   }
 
@@ -482,8 +444,9 @@ class _WizardScreenState extends State<WizardScreen> {
       context,
       MaterialPageRoute(builder: (context) => PersonFormScreen(personne: _moi)),
     );
-    if (result != null && result is Personne) {
-      setState(() => _moi = result);
+    final p = await _lirePersonne(result);
+    if (p != null) {
+      setState(() => _moi = p);
     }
   }
 
@@ -492,8 +455,9 @@ class _WizardScreenState extends State<WizardScreen> {
       context,
       MaterialPageRoute(builder: (context) => const PersonFormScreen()),
     );
-    if (result != null && result is Personne) {
-      setState(() => _pere = result);
+    final p = await _lirePersonne(result);
+    if (p != null) {
+      setState(() => _pere = p);
     }
   }
 
@@ -502,8 +466,9 @@ class _WizardScreenState extends State<WizardScreen> {
       context,
       MaterialPageRoute(builder: (context) => PersonFormScreen(personne: _pere)),
     );
-    if (result != null && result is Personne) {
-      setState(() => _pere = result);
+    final p = await _lirePersonne(result);
+    if (p != null) {
+      setState(() => _pere = p);
     }
   }
 
@@ -512,8 +477,9 @@ class _WizardScreenState extends State<WizardScreen> {
       context,
       MaterialPageRoute(builder: (context) => const PersonFormScreen()),
     );
-    if (result != null && result is Personne) {
-      setState(() => _mere = result);
+    final p = await _lirePersonne(result);
+    if (p != null) {
+      setState(() => _mere = p);
     }
   }
 
@@ -522,8 +488,9 @@ class _WizardScreenState extends State<WizardScreen> {
       context,
       MaterialPageRoute(builder: (context) => PersonFormScreen(personne: _mere)),
     );
-    if (result != null && result is Personne) {
-      setState(() => _mere = result);
+    final p = await _lirePersonne(result);
+    if (p != null) {
+      setState(() => _mere = p);
     }
   }
 
@@ -532,8 +499,9 @@ class _WizardScreenState extends State<WizardScreen> {
       context,
       MaterialPageRoute(builder: (context) => const PersonFormScreen()),
     );
-    if (result != null && result is Personne) {
-      setState(() => _freresSoeurs.add(result));
+    final p = await _lirePersonne(result);
+    if (p != null) {
+      setState(() => _freresSoeurs.add(p));
     }
   }
 
@@ -542,10 +510,11 @@ class _WizardScreenState extends State<WizardScreen> {
       context,
       MaterialPageRoute(builder: (context) => PersonFormScreen(personne: personne)),
     );
-    if (result != null && result is Personne) {
+    final p = await _lirePersonne(result);
+    if (p != null) {
       final index = _freresSoeurs.indexOf(personne);
       if (index != -1) {
-        setState(() => _freresSoeurs[index] = result);
+        setState(() => _freresSoeurs[index] = p);
       }
     }
   }
@@ -559,8 +528,9 @@ class _WizardScreenState extends State<WizardScreen> {
       context,
       MaterialPageRoute(builder: (context) => const PersonFormScreen()),
     );
-    if (result != null && result is Personne) {
-      setState(() => _conjoint = result);
+    final p = await _lirePersonne(result);
+    if (p != null) {
+      setState(() => _conjoint = p);
     }
   }
 
@@ -569,8 +539,9 @@ class _WizardScreenState extends State<WizardScreen> {
       context,
       MaterialPageRoute(builder: (context) => PersonFormScreen(personne: _conjoint)),
     );
-    if (result != null && result is Personne) {
-      setState(() => _conjoint = result);
+    final p = await _lirePersonne(result);
+    if (p != null) {
+      setState(() => _conjoint = p);
     }
   }
 
@@ -579,8 +550,9 @@ class _WizardScreenState extends State<WizardScreen> {
       context,
       MaterialPageRoute(builder: (context) => const PersonFormScreen()),
     );
-    if (result != null && result is Personne) {
-      setState(() => _enfants.add(result));
+    final p = await _lirePersonne(result);
+    if (p != null) {
+      setState(() => _enfants.add(p));
     }
   }
 
@@ -589,10 +561,11 @@ class _WizardScreenState extends State<WizardScreen> {
       context,
       MaterialPageRoute(builder: (context) => PersonFormScreen(personne: personne)),
     );
-    if (result != null && result is Personne) {
+    final p = await _lirePersonne(result);
+    if (p != null) {
       final index = _enfants.indexOf(personne);
       if (index != -1) {
-        setState(() => _enfants[index] = result);
+        setState(() => _enfants[index] = p);
       }
     }
   }
