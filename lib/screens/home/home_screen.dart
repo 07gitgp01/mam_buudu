@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -43,8 +44,9 @@ class HomeActions {
   });
 }
 
-/// Accueil (maquette « Home / Dashboard ») : salutation, chiffres clés,
-/// aperçu de l'arbre, raccourcis, anniversaires, membres récents, stories.
+/// Accueil : salutation, carte sombre de la famille (chiffres, avancement de
+/// l'arbre, actions principales), entrées illustrées vers les rubriques, puis
+/// raccourcis, anniversaires, membres récents et stories.
 class HomeScreen extends StatefulWidget {
   final HomeActions actions;
   /// Incrémenté par la navigation après un rafraîchissement des données.
@@ -151,19 +153,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   List<Widget> _skeleton() => const [
-        MBSkeleton(height: 70),
+        MBSkeleton(height: 58),
         SizedBox(height: 16),
-        Row(children: [
-          Expanded(child: MBSkeleton(height: 104)),
-          SizedBox(width: 10),
-          Expanded(child: MBSkeleton(height: 104)),
-          SizedBox(width: 10),
-          Expanded(child: MBSkeleton(height: 104)),
-        ]),
-        SizedBox(height: 16),
-        MBSkeleton(height: 260, radius: MBRadius.hero),
-        SizedBox(height: 16),
-        MBSkeleton(height: 120),
+        MBSkeleton(height: 216, radius: MBRadius.xl),
+        SizedBox(height: 24),
+        MBSkeleton(height: 76),
+        SizedBox(height: 10),
+        MBSkeleton(height: 76),
+        SizedBox(height: 10),
+        MBSkeleton(height: 76),
       ];
 
   List<Widget> _content(HomeActions a) {
@@ -174,104 +172,85 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return [
       // ── Salutation ───────────────────────────────────────────────
-      if (_famille.isNotEmpty) ...[
-        Align(
-          alignment: Alignment.centerLeft,
-          child: MBPill(
-            label: 'Famille $_famille',
-            icon: Icons.park_rounded,
-            color: MBColors.terre,
-            background: MBColors.terreBg,
-          ),
-        ),
-        const SizedBox(height: 8),
-      ],
       Text(
         _prenom.isEmpty ? 'Bonjour 👋' : 'Bonjour, $_prenom 👋',
         style: MBText.display,
       ),
-      const SizedBox(height: 4),
-      Row(
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(color: c.primary, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '${_toutes.length} membre${_toutes.length > 1 ? 's' : ''} · '
-              '$gens génération${gens > 1 ? 's' : ''} · $_nbUnions union${_nbUnions > 1 ? 's' : ''}',
-              style: MBText.bodySmall,
-            ),
-          ),
-        ],
-      ),
+      const SizedBox(height: 2),
+      Text('Quelle histoire ajoute-t-on aujourd\'hui ?',
+          style: MBText.body.copyWith(color: MBColors.textSecondary)),
       const SizedBox(height: MBSpace.lg),
 
-      // ── Chiffres clés ────────────────────────────────────────────
-      Row(
-        children: [
-          Expanded(
-            child: MBStatTile(
-              icon: Icons.groups_rounded,
-              value: '${_toutes.length}',
-              label: 'Membres',
-              background: c.primaryBg,
-              onTap: a.openMembers,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: MBStatTile(
-              icon: Icons.auto_stories_rounded,
-              value: '${_stories.length}',
-              label: 'Stories',
-              accent: MBColors.terre,
-              background: MBColors.terreSoft,
-              onTap: a.openStories,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: MBStatTile(
-              icon: Icons.event_rounded,
-              value: '$_nbEvents',
-              label: 'Événements',
-              accent: c.primaryDark,
-              background: c.primaryBg,
-              onTap: a.openEvents,
-            ),
-          ),
-        ],
+      // ── Carte de la famille ──────────────────────────────────────
+      _FamilleCard(
+        famille: _famille,
+        membres: _toutes.length,
+        generations: gens,
+        unions: _nbUnions,
+        completion: PersonneUi.completion(_toutes),
+        onOpenTree: a.openTree,
+        onAddMember: _canEdit ? a.addMember : null,
+        onOpenMembers: a.openMembers,
       ),
-      const SizedBox(height: MBSpace.lg),
+      const SizedBox(height: MBSpace.xl),
 
-      // ── Aperçu de l'arbre ────────────────────────────────────────
-      _TreePreviewCard(personnes: _toutes, onOpen: a.openTree),
+      // ── Rubriques ────────────────────────────────────────────────
+      Text('Votre mémoire familiale', style: MBText.h1),
+      Text('Les vivants, les aînés et leurs histoires, à portée de main.',
+          style: MBText.bodySmall),
+      const SizedBox(height: MBSpace.md),
+      _RubriqueCard(
+        titre: 'Stories',
+        texte: _stories.isEmpty
+            ? 'Photos, vidéos et voix des aînés'
+            : _compte(_stories.length, 'souvenir partagé', 'souvenirs partagés'),
+        image: 'souvenirs',
+        fond: const [MBColors.terreSoft, MBColors.terreBg],
+        encre: MBColors.terre,
+        onTap: a.openStories,
+      ),
+      const SizedBox(height: 10),
+      _RubriqueCard(
+        titre: 'Membres',
+        texte: _toutes.isEmpty
+            ? 'Chercher par nom, lieu ou année'
+            : _compte(_toutes.length, 'fiche à parcourir', 'fiches à parcourir'),
+        image: 'membres',
+        fond: [c.primaryBg, c.bgMuted],
+        encre: c.primaryDark,
+        onTap: a.openMembers,
+      ),
+      const SizedBox(height: 10),
+      _RubriqueCard(
+        titre: 'Événements',
+        texte: _nbEvents == 0
+            ? 'Naissances, mariages, réussites'
+            : _compte(_nbEvents, 'moment dans la frise', 'moments dans la frise'),
+        image: 'evenements',
+        fond: [c.primaryDark, c.night],
+        encre: Colors.white,
+        onTap: a.openEvents,
+      ),
+      const SizedBox(height: 10),
+      _RubriqueCard(
+        titre: 'Jeux',
+        texte: 'Un quiz sur votre propre famille',
+        image: 'jeux',
+        fond: const [Colors.white, Colors.white],
+        encre: c.primaryDark,
+        onTap: a.play,
+      ),
       const SizedBox(height: MBSpace.xl),
 
       // ── Actions rapides ──────────────────────────────────────────
-      MBSectionHeader(
-        title: 'Actions rapides',
-        trailing: Text(_canEdit ? '5 raccourcis' : '3 raccourcis', style: MBText.bodySmall),
-      ),
+      const MBSectionHeader(title: 'Actions rapides'),
       SizedBox(
-        height: 66,
+        // Suit la taille de texte choisie dans le téléphone.
+        height: 24 + MediaQuery.textScalerOf(context).scale(42),
         child: ListView(
           scrollDirection: Axis.horizontal,
           clipBehavior: Clip.none,
           children: [
-            if (_canEdit) ...[
-              MBQuickAction(
-                icon: Icons.person_add_alt_1_rounded,
-                title: 'Ajouter un membre',
-                subtitle: 'Naissance, aîné…',
-                onTap: a.addMember,
-              ),
-              const SizedBox(width: 10),
-            ],
             MBQuickAction(
               icon: Icons.mic_rounded,
               title: 'Partager un souvenir',
@@ -279,8 +258,8 @@ class _HomeScreenState extends State<HomeScreen> {
               accent: MBColors.terre,
               onTap: a.openStories,
             ),
-            const SizedBox(width: 10),
             if (_canEdit) ...[
+              const SizedBox(width: 10),
               MBQuickAction(
                 icon: Icons.favorite_rounded,
                 title: 'Créer une union',
@@ -288,24 +267,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 accent: MBColors.pink,
                 onTap: a.addUnion,
               ),
-              const SizedBox(width: 10),
             ],
             if (_isAdmin) ...[
+              const SizedBox(width: 10),
               MBQuickAction(
                 icon: Icons.qr_code_2_rounded,
                 title: 'Inviter la famille',
                 subtitle: 'Code et QR code',
                 onTap: a.invite,
               ),
-              const SizedBox(width: 10),
             ],
-            MBQuickAction(
-              icon: Icons.sports_esports_rounded,
-              title: 'Jouer',
-              subtitle: 'Quiz familiaux',
-              accent: MBColors.warning,
-              onTap: a.play,
-            ),
           ],
         ),
       ),
@@ -409,132 +380,273 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-/// Carte « Explorez votre arbre » avec un mini-arbre (3 aînés reliés).
-class _TreePreviewCard extends StatelessWidget {
-  final List<Personne> personnes;
-  final VoidCallback onOpen;
-  const _TreePreviewCard({required this.personnes, required this.onOpen});
+String _compte(int n, String un, String plusieurs) => '$n ${n > 1 ? plusieurs : un}';
+
+/// Carte sombre en tête d'accueil : le nom de la famille, ses chiffres,
+/// l'avancement de l'arbre et les deux actions principales.
+class _FamilleCard extends StatelessWidget {
+  final String famille;
+  final int membres;
+  final int generations;
+  final int unions;
+  final int completion;
+  final VoidCallback onOpenTree;
+  /// Null pour un compte en consultation : on propose les fiches à la place.
+  final VoidCallback? onAddMember;
+  final VoidCallback onOpenMembers;
+
+  const _FamilleCard({
+    required this.famille,
+    required this.membres,
+    required this.generations,
+    required this.unions,
+    required this.completion,
+    required this.onOpenTree,
+    required this.onAddMember,
+    required this.onOpenMembers,
+  });
 
   @override
   Widget build(BuildContext context) {
     final c = context.mb;
-    final aines = personnes.where((p) => p.dateNaissance != null).toList()
-      ..sort((a, b) => a.dateNaissance!.annee.compareTo(b.dateNaissance!.annee));
-    final noeuds = (aines.isNotEmpty ? aines : personnes).take(3).toList();
-    final completion = PersonneUi.completion(personnes);
+    final vide = membres == 0;
+    final doux = Colors.white.withValues(alpha: 0.78);
+    final radius = BorderRadius.circular(MBRadius.xl);
 
-    return MBCard(
-      padding: const EdgeInsets.all(20),
-      radius: BorderRadius.circular(MBRadius.hero),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text('ARBRE FAMILIAL',
-                    style: MBText.overline.copyWith(color: c.primary)),
-              ),
-              Icon(Icons.park_rounded, color: c.primary),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text('Explorez votre arbre', style: MBText.h1),
-          const SizedBox(height: 4),
-          Text(
-            personnes.isEmpty
-                ? 'Ajoutez vos premiers membres pour faire pousser l\'arbre.'
-                : 'Arbre complété à $completion %. Enrichissez les fiches '
-                    '(dates, lieux) pour le compléter.',
-            style: MBText.bodySmall.copyWith(fontSize: 13),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            height: 150,
-            decoration: BoxDecoration(
-              color: c.primaryBg,
-              borderRadius: BorderRadius.circular(MBRadius.xl),
-            ),
-            child: noeuds.isEmpty
-                ? Center(child: Icon(Icons.account_tree_rounded, size: 48, color: c.primaryLight))
-                : CustomPaint(
-                    painter: _MiniTreePainter(c.primaryLight, noeuds.length),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        for (var i = 0; i < noeuds.length; i++)
-                          _MiniNode(p: noeuds[i], highlight: i == noeuds.length ~/ 2),
-                      ],
-                    ),
-                  ),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: onOpen,
-              style: FilledButton.styleFrom(backgroundColor: c.primaryDark),
-              icon: const Icon(Icons.account_tree_rounded, size: 20),
-              label: const Text("Ouvrir l'arbre complet"),
-            ),
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [c.primaryDark, c.night],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: c.night.withValues(alpha: 0.28),
+            blurRadius: 24,
+            offset: const Offset(0, 12),
           ),
         ],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Stack(
+          children: [
+            Positioned(
+              right: -34,
+              top: -18,
+              child: Opacity(
+                opacity: 0.09,
+                child: SvgPicture.asset('assets/images/accueil/filigrane.svg',
+                    width: 190, height: 190, excludeFromSemantics: true),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    famille.isEmpty ? 'Votre famille' : 'Famille $famille',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: MBText.title.copyWith(color: MBColors.terreClaire),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    vide ? 'Votre arbre commence ici' : _compte(membres, 'membre', 'membres'),
+                    style: MBText.display.copyWith(color: Colors.white),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    vide
+                        ? 'Ajoutez une première personne : vous, un parent, un aîné.'
+                        : '${_compte(generations, 'génération', 'générations')} · '
+                            '${_compte(unions, 'union', 'unions')}',
+                    style: MBText.body.copyWith(color: doux),
+                  ),
+                  if (!vide) ...[
+                    const SizedBox(height: 16),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(MBRadius.full),
+                      child: LinearProgressIndicator(
+                        value: completion / 100,
+                        minHeight: 6,
+                        color: MBColors.terreClaire,
+                        backgroundColor: Colors.white.withValues(alpha: 0.16),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      completion >= 100
+                          ? 'Dates et lieux de naissance complets'
+                          : 'Dates et lieux de naissance remplis à $completion %',
+                      style: MBText.bodySmall.copyWith(color: doux),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _BoutonCarte(
+                          icon: Icons.account_tree_rounded,
+                          label: 'Ouvrir l\'arbre',
+                          plein: true,
+                          onTap: onOpenTree,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: onAddMember != null
+                            ? _BoutonCarte(
+                                icon: Icons.person_add_alt_1_rounded,
+                                label: 'Ajouter',
+                                onTap: onAddMember!,
+                              )
+                            : _BoutonCarte(
+                                icon: Icons.groups_rounded,
+                                label: 'Membres',
+                                onTap: onOpenMembers,
+                              ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _MiniNode extends StatelessWidget {
-  final Personne p;
-  final bool highlight;
-  const _MiniNode({required this.p, required this.highlight});
+class _BoutonCarte extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool plein;
+  final VoidCallback onTap;
+  const _BoutonCarte({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.plein = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final c = context.mb;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        MBAvatar(
-          initials: PersonneUi.initiales(p),
-          photo: PersonneUi.photo(p),
-          size: highlight ? 56 : 46,
-          ring: true,
-          ringColor: highlight ? c.primary : Colors.white,
+    return FilledButton(
+      onPressed: onTap,
+      style: FilledButton.styleFrom(
+        backgroundColor: plein ? Colors.white : Colors.white.withValues(alpha: 0.08),
+        foregroundColor: plein ? c.primaryDark : Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        side: plein ? null : BorderSide(color: Colors.white.withValues(alpha: 0.45)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(MBRadius.lg)),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          children: [
+            Icon(icon, size: 19),
+            const SizedBox(width: 8),
+            Text(label),
+          ],
         ),
-        const SizedBox(height: 6),
-        Text(PersonneUi.prenom(p),
-            style: MBText.label.copyWith(color: highlight ? c.primaryDark : MBColors.textPrimary)),
-        Text(p.dateNaissance != null ? '${p.dateNaissance!.annee}' : '—',
-            style: MBText.bodySmall.copyWith(fontSize: 10)),
-      ],
+      ),
     );
   }
 }
 
-class _MiniTreePainter extends CustomPainter {
-  final Color color;
-  final int count;
-  _MiniTreePainter(this.color, this.count);
+/// Entrée large et illustrée vers une rubrique de l'app.
+class _RubriqueCard extends StatelessWidget {
+  final String titre;
+  final String texte;
+  final String image;
+  final List<Color> fond;
+  final Color encre;
+  final VoidCallback onTap;
+
+  const _RubriqueCard({
+    required this.titre,
+    required this.texte,
+    required this.image,
+    required this.fond,
+    required this.encre,
+    required this.onTap,
+  });
 
   @override
-  void paint(Canvas canvas, Size size) {
-    if (count < 2) return;
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
-    final y = size.height * 0.36;
-    final step = size.width / (count + 1);
-    canvas.drawLine(Offset(step, y), Offset(step * count, y), paint);
-    final dot = Paint()..color = color;
-    for (var i = 1; i <= count; i++) {
-      canvas.drawCircle(Offset(step * i, y), 3, dot);
-    }
+  Widget build(BuildContext context) {
+    final sombre = encre == Colors.white;
+    final radius = BorderRadius.circular(MBRadius.card);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: LinearGradient(colors: fond),
+        boxShadow: MBShadow.sm,
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            child: Stack(
+              children: [
+                // Halo derrière l'illustration, coupé par le bord de la carte.
+                Positioned(
+                  right: 22,
+                  top: -14,
+                  child: Container(
+                    width: 112,
+                    height: 112,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: sombre
+                          ? Colors.white.withValues(alpha: 0.10)
+                          : encre.withValues(alpha: 0.07),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 12, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(titre, style: MBText.h3.copyWith(color: encre)),
+                            Text(
+                              texte,
+                              style: MBText.bodySmall.copyWith(
+                                color: sombre
+                                    ? Colors.white.withValues(alpha: 0.8)
+                                    : const Color(0xFF4B5563),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SvgPicture.asset('assets/images/accueil/$image.svg',
+                          width: 70, height: 58, excludeFromSemantics: true),
+                      const SizedBox(width: 10),
+                      Icon(Icons.chevron_right_rounded,
+                          color: sombre ? MBColors.terreClaire : encre),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
-
-  @override
-  bool shouldRepaint(covariant _MiniTreePainter old) => old.color != color || old.count != count;
 }
 
 class _BirthdayRow extends StatelessWidget {

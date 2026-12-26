@@ -122,6 +122,8 @@ class MBColors {
   static const terre = Color(0xFF934B19);
   static const terreBg = Color(0xFFFFDCC3);
   static const terreSoft = Color(0xFFFFF1E6);
+  /// Terre claire du logo sur fond sombre : mots mis en avant, bouton principal.
+  static const terreClaire = Color(0xFFF3B27A);
 }
 
 /// Rayons repris du web (`--radius-*`), avec les grandes cartes de la maquette.
