@@ -9,7 +9,7 @@ class ActivityService {
     try {
       final response = await ApiService.get('/api/activity?page=$page&limit=$limit');
       if (response.statusCode != 200) {
-        return const ActivityPage(entries: [], page: 1, totalPages: 1);
+        return const ActivityPage(entries: [], page: 1, totalPages: 1, erreur: true);
       }
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       final data = body['data'] as List? ?? [];
@@ -20,7 +20,7 @@ class ActivityService {
       );
     } catch (e) {
       debugPrint('Erreur lors du chargement de l\'historique: $e');
-      return const ActivityPage(entries: [], page: 1, totalPages: 1);
+      return const ActivityPage(entries: [], page: 1, totalPages: 1, erreur: true);
     }
   }
 }

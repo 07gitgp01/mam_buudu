@@ -24,6 +24,7 @@ class FamilyStory {
   final int? apiReactionsCount;
   final int? apiCommentsCount;
   final String? tag;
+  final String? titre; // facultatif, comme sur le web
 
   const FamilyStory({
     required this.id,
@@ -46,6 +47,7 @@ class FamilyStory {
     this.apiReactionsCount,
     this.apiCommentsCount,
     this.tag,
+    this.titre,
   });
 
   int get displayReactionsCount => apiReactionsCount ?? reactions.length;
@@ -68,6 +70,7 @@ class FamilyStory {
         orElse: () => StoryMediaType.photo,
       ),
       caption: json['caption'] as String? ?? '',
+      titre: json['titre'] as String?,
       createdAt: DateTime.parse(json['createdAt'] as String),
       expiresAt: json['expiresAt'] != null
           ? DateTime.parse(json['expiresAt'] as String)
@@ -207,6 +210,8 @@ class FamilyStory {
       viewCount: viewCount ?? this.viewCount,
       apiReactionsCount: apiReactionsCount ?? this.apiReactionsCount,
       apiCommentsCount: apiCommentsCount ?? this.apiCommentsCount,
+      tag: tag,
+      titre: titre,
     );
   }
 

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import '../theme/family_connect_theme.dart';
+import 'package:share_plus/share_plus.dart';
+import '../theme/mb_theme.dart';
+import '../widgets/mb/mb_components.dart';
 import '../services/api_service.dart';
 
 /// Écran d'invitation : affiche le code famille et un QR code permettant à
@@ -43,11 +45,7 @@ class _InviteScreenState extends State<InviteScreen> {
     return Uri(
       scheme: 'mambuudu',
       host: 'join',
-      queryParameters: {
-        'code': _familleCode,
-        'u': _viewonlyUsername,
-        'p': _viewonlyPassword,
-      },
+      queryParameters: {'code': _familleCode, 'u': _viewonlyUsername, 'p': _viewonlyPassword},
     ).toString();
   }
 
@@ -86,89 +84,155 @@ class _InviteScreenState extends State<InviteScreen> {
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Code copié')));
   }
 
+  void _partager() {
+    if (_familleCode == null) return;
+    Share.share(
+      'Rejoignez notre famille sur Mam Buudu. Code famille : $_familleCode\n'
+      'Pour consulter l\'arbre, scannez le QR code que je vous montrerai.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-
+    final c = context.mb;
     return Scaffold(
-      appBar: AppBar(title: const Text('Inviter')),
+      backgroundColor: c.bgApp,
+      appBar: AppBar(title: const Text('Inviter la famille')),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _familleCode == null
-              ? Center(
-                  child: Text(
-                    "Accès réservé aux administrateurs/gestionnaires.",
-                    style: FamilyConnectTheme.bodyMedium.copyWith(color: onSurface.withValues(alpha: 0.6)),
-                  ),
-                )
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
+          ? const MBEmptyState(
+              icon: Icons.lock_outline_rounded,
+              title: 'Réservé aux responsables',
+              message: 'Seuls les administrateurs et gestionnaires peuvent inviter.',
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(
+                MBSpace.page,
+                MBSpace.sm,
+                MBSpace.page,
+                MBSpace.xxl,
+              ),
+              children: [
+                MBCard(
+                  padding: const EdgeInsets.all(MBSpace.xl),
                   child: Column(
                     children: [
-                      Text(
-                        'Scannez ce QR code pour rejoindre la famille en lecture seule',
-                        textAlign: TextAlign.center,
-                        style: FamilyConnectTheme.bodyMedium.copyWith(color: onSurface.withValues(alpha: 0.8)),
+                      const MBPill(
+                        label: 'Consultation',
+                        icon: Icons.visibility_outlined,
+                        dense: true,
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: MBSpace.md),
+                      Text('Scannez pour voir l\'arbre', style: MBText.h2),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Depuis l\'écran de connexion, « Scanner le QR code ». '
+                        'Accès en lecture seule, sans créer de compte.',
+                        style: MBText.bodySmall,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: MBSpace.lg),
                       Container(
-                        padding: const EdgeInsets.all(20),
+                        padding: const EdgeInsets.all(MBSpace.md),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: FamilyConnectTheme.radiusLg,
-                          boxShadow: FamilyConnectTheme.shadowMd,
+                          borderRadius: BorderRadius.circular(MBRadius.lg),
+                          border: Border.all(color: c.primaryBorder, width: 2),
                         ),
                         child: QrImageView(
                           data: _qrPayload!,
-                          size: 220,
+                          size: 210,
                           backgroundColor: Colors.white,
+                          eyeStyle: QrEyeStyle(eyeShape: QrEyeShape.square, color: c.primaryDark),
+                          dataModuleStyle: QrDataModuleStyle(
+                            dataModuleShape: QrDataModuleShape.square,
+                            color: c.night,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 24),
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surfaceVariant,
-                          borderRadius: FamilyConnectTheme.radiusMd,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Code famille',
-                                    style: FamilyConnectTheme.caption.copyWith(color: onSurface.withValues(alpha: 0.6)),
-                                  ),
-                                  Text(
-                                    _familleCode!,
-                                    style: FamilyConnectTheme.h4.copyWith(color: onSurface, letterSpacing: 2),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(onPressed: _copyCode, icon: const Icon(Icons.copy)),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Un nouveau membre peut aussi entrer ce code manuellement lors de son inscription pour rejoindre la famille avec son propre compte.',
-                        textAlign: TextAlign.center,
-                        style: FamilyConnectTheme.caption.copyWith(color: onSurface.withValues(alpha: 0.5)),
-                      ),
-                      const SizedBox(height: 24),
-                      OutlinedButton.icon(
-                        onPressed: _isRegenerating ? null : _regenerate,
-                        icon: _isRegenerating
-                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                            : const Icon(Icons.refresh),
-                        label: const Text('Régénérer le mot de passe lecture seule'),
                       ),
                     ],
                   ),
                 ),
+                const SizedBox(height: MBSpace.lg),
+                MBCard(
+                  padding: const EdgeInsets.all(MBSpace.lg),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('CODE FAMILLE', style: MBText.overline.copyWith(color: c.primary)),
+                            const SizedBox(height: 2),
+                            // Le code tient sur une ligne, même long.
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: SelectableText(
+                                _familleCode!,
+                                maxLines: 1,
+                                style: MBText.h1.copyWith(letterSpacing: 2, color: c.primaryDark),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton.filledTonal(
+                        tooltip: 'Copier',
+                        style: IconButton.styleFrom(
+                          backgroundColor: c.primaryBg,
+                          foregroundColor: c.primaryDark,
+                        ),
+                        onPressed: _copyCode,
+                        icon: const Icon(Icons.copy_rounded),
+                      ),
+                      const SizedBox(width: MBSpace.sm),
+                      IconButton.filled(
+                        tooltip: 'Partager',
+                        onPressed: _partager,
+                        icon: const Icon(Icons.share_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: MBSpace.md),
+                Container(
+                  padding: const EdgeInsets.all(MBSpace.md),
+                  decoration: BoxDecoration(
+                    color: MBColors.terreSoft,
+                    borderRadius: BorderRadius.circular(MBRadius.lg),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.info_outline_rounded, color: MBColors.terre, size: 20),
+                      const SizedBox(width: MBSpace.sm),
+                      Expanded(
+                        child: Text(
+                          'Pour qu\'un proche puisse aussi modifier l\'arbre, créez-lui un compte '
+                          'dans « Rôles des membres ». Il se connectera avec ce code.',
+                          style: MBText.bodySmall.copyWith(color: MBColors.textPrimary),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: MBSpace.xl),
+                TextButton.icon(
+                  onPressed: _isRegenerating ? null : _regenerate,
+                  style: TextButton.styleFrom(foregroundColor: MBColors.textSecondary),
+                  icon: _isRegenerating
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded),
+                  label: const Text('Changer le QR code (l\'ancien ne marchera plus)'),
+                ),
+              ],
+            ),
     );
   }
 }

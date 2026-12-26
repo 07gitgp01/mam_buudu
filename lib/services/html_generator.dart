@@ -1,5 +1,6 @@
 import '../models/personne.dart';
 import '../models/union.dart';
+import 'arbre_svg.dart';
 
 class HtmlGenerator {
   static String genererLivret({
@@ -26,11 +27,18 @@ class HtmlGenerator {
     // Page de garde
     buffer.writeln(_genererPageDeGarde(racine));
     
+    // Arbre de descendance dessiné en SVG (net à l'impression).
+    final arbre = ArbreSvg.generer(
+      racine: racine,
+      toutesPersonnes: toutesPersonnes,
+      unionsParPersonne: unionsParPersonne,
+      enfantsParPersonne: enfantsParPersonne,
+    );
+
     // Table des matières
-    buffer.writeln(_genererTableMatieres(toutesPersonnes));
+    buffer.writeln(_genererTableMatieres(toutesPersonnes, avecArbre: arbre != null));
     
-    // Arbre généalogique (placeholder pour l'image)
-    buffer.writeln(_genererSectionArbre());
+    if (arbre != null) buffer.writeln(_genererPageArbre(racine, arbre));
     
     // Fiches individuelles
     buffer.writeln(_genererFichesIndividuelles(toutesPersonnes, unionsParPersonne, enfantsParPersonne));
@@ -70,6 +78,30 @@ class HtmlGenerator {
         margin-bottom: 30px;
       }
       
+      .arbre {
+        margin-top: 16px;
+        overflow-x: auto;
+      }
+
+      .arbre svg {
+        display: block;
+        width: 100%;
+        height: auto;
+        max-height: 240mm;
+        page-break-inside: avoid;
+      }
+
+      .arbre-branche {
+        margin-top: 24px;
+        color: #166534;
+        page-break-after: avoid;
+      }
+
+      .arbre-legende {
+        color: #6B7280;
+        font-style: italic;
+      }
+
       .page-break {
         page-break-before: always;
       }
@@ -305,7 +337,23 @@ class HtmlGenerator {
     ''';
   }
   
-  static String _genererTableMatieres(List<Personne> toutesPersonnes) {
+  static String _echapper(String s) =>
+      s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+  static String _genererPageArbre(Personne racine, ArbreSvgResultat arbre) {
+    final nom = _echapper(racine.nomComplet);
+    return '''
+      <div class="page page-break">
+        <h2 id="arbre">Arbre généalogique</h2>
+        <p class="arbre-legende">Descendance de $nom : ${arbre.personnes} personnes sur ${arbre.generations} générations.</p>
+        ${arbre.sections.map((sec) => '''
+        ${sec.titre == null ? '' : '<h3 class="arbre-branche">${_echapper(sec.titre!)}</h3>'}
+        <div class="arbre">${sec.svg}</div>''').join()}
+      </div>
+    ''';
+  }
+
+  static String _genererTableMatieres(List<Personne> toutesPersonnes, {bool avecArbre = false}) {
     final buffer = StringBuffer();
     buffer.writeln('<div class="page">');
     buffer.writeln('  <h2>Table des matières</h2>');
@@ -318,7 +366,7 @@ class HtmlGenerator {
           .compareTo('${b.prenoms} ${b.nomUsage ?? b.nomNaissance}'));
     
     buffer.writeln('      <li><a href="#page-de-garde">Page de garde</a></li>');
-    buffer.writeln('      <li><a href="#arbre">Arbre généalogique</a></li>');
+    if (avecArbre) buffer.writeln('      <li><a href="#arbre">Arbre généalogique</a></li>');
     buffer.writeln('      <li><a href="#fiches">Fiches individuelles</a></li>');
     
     for (int i = 0; i < personnesTriees.length; i++) {
@@ -335,21 +383,6 @@ class HtmlGenerator {
     return buffer.toString();
   }
   
-  static String _genererSectionArbre() {
-    return '''
-      <div class="page page-break">
-        <h2 id="arbre">Arbre généalogique</h2>
-        <div class="arbre-placeholder">
-          <div style="text-align: center; margin-bottom: 20px;">
-            <img src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHZpZXdCb3g9IjAgMCA2NCA2NCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cGF0aCBkPSJNMzIgMTZjMC0zLjUtMy41LTMuNS0zLjVIMTZjLTMuNSAwLTYuNSAzLjUtNi41aDh2MjguMjQ4YzYuNS0zLjUgMTctMy41IDE3LTVoOGMtMy41IDAtNi41IDMuNS02LjUgNi41djMyaDhjMy41IDAgNi41LTMuNSA2LjUtNi41di04eiIvPjwvc3ZnPg==" alt="Icône d'arbre" style="width: 64px; height: 64px; opacity: 0.3;">
-            <p style="color: #666; font-style: italic; margin-top: 15px;">
-              L'arbre généalogique complet sera affiché ici
-            </p>
-          </div>
-        </div>
-      </div>
-    ''';
-  }
   
   static String _genererFichesIndividuelles(
     List<Personne> toutesPersonnes,

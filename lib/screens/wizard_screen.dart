@@ -48,9 +48,8 @@ class _WizardScreenState extends State<WizardScreen> {
             ),
           ],
         ),
-        backgroundColor: Theme.of(context).primaryColor,
-        foregroundColor: Colors.white,
       ),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Stepper(
@@ -75,12 +74,8 @@ class _WizardScreenState extends State<WizardScreen> {
                           child: const Text('Suivant'),
                         ),
                       if (_currentStep == 4)
-                        ElevatedButton(
+                        FilledButton(
                           onPressed: _finishWizard,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.green,
-                            foregroundColor: Colors.white,
-                          ),
                           child: const Text('Terminer'),
                         ),
                     ],
@@ -369,7 +364,6 @@ class _WizardScreenState extends State<WizardScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Arbre généalogique créé avec succès !'),
-            backgroundColor: Colors.green,
           ),
         );
         
@@ -381,7 +375,7 @@ class _WizardScreenState extends State<WizardScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Erreur: $e'),
-            backgroundColor: Colors.red,
+            backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
       }

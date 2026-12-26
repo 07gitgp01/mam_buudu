@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'database/database_helper.dart';
 // import 'services/notification_local_service.dart';
 import 'models/union.dart';
@@ -15,8 +16,8 @@ import 'screens/auth/register_screen.dart';
 import 'screens/auth/complete_profile_screen.dart';
 // import 'screens/notifications_screen.dart';
 import 'services/notification_service.dart';
-import 'theme/family_connect_theme.dart';
-import 'navigation/family_navigation.dart';
+import 'theme/mb_theme.dart';
+import 'navigation/main_shell.dart';
 import 'widgets/modern_search_screen.dart';
 import 'widgets/family_profile_screen.dart';
 
@@ -38,6 +39,10 @@ void main() async {
   // Vérifier les notifications à envoyer
   // await NotificationLocalService().checkAndSendNotifications();
   
+  // Dates en français (« 28 OCT ») et thème choisi (même clé que le web).
+  await initializeDateFormatting('fr_FR');
+  await MBThemeController.instance.load();
+
   print('Starting app...');
   runApp(const MyApp());
 }
@@ -47,6 +52,13 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<MBPalette>(
+      valueListenable: MBThemeController.instance,
+      builder: (context, palette, _) => _app(palette),
+    );
+  }
+
+  Widget _app(MBPalette palette) {
     return MaterialApp(
       navigatorKey: NotificationService.navigatorKey,
       title: 'Mam Buudu - Arbre Généalogique',
@@ -55,13 +67,13 @@ class MyApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      locale: const Locale('fr', 'FR'),
       supportedLocales: const [
         Locale('fr', 'FR'),
         Locale('en', 'US'),
       ],
-      theme: FamilyConnectTheme.lightTheme,
-      darkTheme: FamilyConnectTheme.darkTheme,
-      themeMode: ThemeMode.system,
+      // Thème clair uniquement, comme le web ; palette au choix (Plus › Apparence).
+      theme: MBTheme.light(palette),
       initialRoute: '/auth_splash',
       routes: {
         '/auth_splash': (context) => const AuthSplashScreen(),
@@ -70,7 +82,7 @@ class MyApp extends StatelessWidget {
         '/register': (context) => const RegisterScreen(),
         '/complete_profile': (context) => const CompleteProfileScreen(),
         '/wizard': (context) => const WizardScreen(),
-        '/home': (context) => const FamilyNavigation(),
+        '/home': (context) => const MainShell(),
         '/tree': (context) {
           final args = ModalRoute.of(context)?.settings.arguments;
           if (args is String) {

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../database/database_helper.dart';
+import 'google_auth_service.dart';
 
 /// Résultat d'une recherche de famille
 class FamilleInfo {
@@ -12,6 +13,38 @@ class FamilleInfo {
   const FamilleInfo({required this.id, required this.nom, this.lieu});
   factory FamilleInfo.fromJson(Map<String, dynamic> j) =>
       FamilleInfo(id: j['id'] as String, nom: j['nom'] as String, lieu: j['lieu'] as String?);
+}
+
+/// Famille proposée quand un compte Google appartient à plusieurs familles.
+class GoogleFamille {
+  final String nom;
+  final String codeUnique;
+  const GoogleFamille({required this.nom, required this.codeUnique});
+}
+
+/// Résultat de [ApiService.loginWithGoogle] :
+/// - [ok] : session ouverte ;
+/// - [familles] non vide : choisir la famille puis rappeler avec son code ;
+/// - [noAccount] : aucun compte pour cet e-mail (proposer de créer un espace) ;
+/// - [error] : message à afficher.
+class GoogleLoginResult {
+  final String? error;
+  final List<GoogleFamille> familles;
+  final bool noAccount;
+  final String? email;
+  final String? prenom;
+  final String? nom;
+
+  const GoogleLoginResult({
+    this.error,
+    this.familles = const [],
+    this.noAccount = false,
+    this.email,
+    this.prenom,
+    this.nom,
+  });
+
+  bool get ok => error == null && familles.isEmpty && !noAccount;
 }
 
 class ApiService {
@@ -52,6 +85,7 @@ class ApiService {
   }
 
   static Future<void> clearToken() async {
+    await GoogleAuthService.deconnecter();
     await DatabaseHelper.instance.clearFamilyData();
     final prefs = await SharedPreferences.getInstance();
     for (final key in [
@@ -128,7 +162,7 @@ class ApiService {
     required String nomFamille,
     String? codeUnique,
     String? lieu,
-    required String email,
+    String? email,
     String? telephone,
     required String password,
     required String nom,
@@ -145,7 +179,7 @@ class ApiService {
               'nomFamille': nomFamille,
               if (codeUnique != null) 'codeUnique': codeUnique,
               if (lieu != null) 'lieu': lieu,
-              'email': email,
+              if (email != null) 'email': email,
               if (telephone != null) 'telephone': telephone,
               'password': password,
               'nom': nom,
@@ -207,6 +241,91 @@ class ApiService {
     }
   }
 
+  // ── Connexion avec Google ───────────────────────────────────────────────────
+
+  /// Envoie l'ID token Google à l'API. Voir [GoogleLoginResult].
+  static Future<GoogleLoginResult> loginWithGoogle({
+    required String idToken,
+    String? familleCode,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$_baseUrl/api/auth/google'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'credential': idToken,
+              if (familleCode != null && familleCode.isNotEmpty) 'familleCode': familleCode,
+            }),
+          )
+          .timeout(_timeout);
+
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+
+      if (response.statusCode == 200 && body['needsFamilleChoice'] == true) {
+        final familles = (body['familles'] as List)
+            .map((f) => GoogleFamille(
+                  nom: (f as Map)['nom'] as String? ?? '',
+                  codeUnique: f['codeUnique'] as String? ?? '',
+                ))
+            .toList();
+        return GoogleLoginResult(familles: familles);
+      }
+      if (response.statusCode == 200) {
+        await _saveSession(body);
+        return const GoogleLoginResult();
+      }
+      if (response.statusCode == 404 && body['code'] == 'GOOGLE_NO_ACCOUNT') {
+        final g = (body['google'] as Map?) ?? const {};
+        return GoogleLoginResult(
+          noAccount: true,
+          email: g['email'] as String?,
+          prenom: g['prenom'] as String?,
+          nom: g['nom'] as String?,
+        );
+      }
+      return GoogleLoginResult(error: body['error'] as String? ?? 'Connexion avec Google impossible');
+    } on http.ClientException {
+      return const GoogleLoginResult(error: 'Impossible de joindre le serveur. Vérifie ta connexion.');
+    } catch (e) {
+      return GoogleLoginResult(error: 'Erreur réseau : $e');
+    }
+  }
+
+  /// Crée un compte + espace familial à partir d'un compte Google.
+  /// Renvoie `null` si tout s'est bien passé, sinon le message d'erreur.
+  static Future<String?> registerWithGoogle({
+    required String idToken,
+    required String nomFamille,
+    String? prenom,
+    String? nom,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$_baseUrl/api/auth/google/register'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'credential': idToken,
+              'nomFamille': nomFamille,
+              if (prenom != null && prenom.isNotEmpty) 'prenom': prenom,
+              if (nom != null && nom.isNotEmpty) 'nom': nom,
+            }),
+          )
+          .timeout(_timeout);
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode == 201) {
+        await _saveSession(body);
+        return null;
+      }
+      return body['error'] as String? ?? 'Erreur inconnue';
+    } on http.ClientException {
+      return 'Impossible de joindre le serveur. Vérifie ta connexion.';
+    } catch (e) {
+      return 'Erreur réseau : $e';
+    }
+  }
+
   static Future<String?> resetPassword({
     required String email,
     required String questionSecrete,
@@ -216,7 +335,9 @@ class ApiService {
     try {
       final response = await http
           .post(
-            Uri.parse('$_baseUrl/api/auth/reset-password'),
+            // Réinitialisation par question secrète. /reset-password attend
+            // désormais le jeton du lien reçu par e-mail.
+            Uri.parse('$_baseUrl/api/auth/reset-password-secret'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
               'email': email,
@@ -232,6 +353,82 @@ class ApiService {
       return body['error'] as String? ?? 'Erreur';
     } catch (e) {
       return 'Erreur réseau : $e';
+    }
+  }
+
+  /// Envoie un lien de réinitialisation par e-mail (comme le web).
+  /// L'API répond toujours de la même façon, que l'e-mail existe ou non.
+  static Future<String?> forgotPassword(String email) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$_baseUrl/api/auth/forgot-password'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email.trim().toLowerCase()}),
+          )
+          .timeout(_timeout);
+      if (response.statusCode == 200) return null;
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      return body['error'] as String? ?? 'Erreur';
+    } catch (e) {
+      return 'Impossible de joindre le serveur.';
+    }
+  }
+
+  /// Change le mot de passe de l'utilisateur connecté.
+  static Future<String?> changePassword({
+    required String ancien,
+    required String nouveau,
+  }) async {
+    try {
+      final response = await post('/api/auth/change-password', {
+        'ancienPassword': ancien,
+        'nouveauPassword': nouveau,
+      });
+      if (response.statusCode == 200) return null;
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      return body['error'] as String? ?? 'Erreur';
+    } catch (e) {
+      return 'Impossible de joindre le serveur.';
+    }
+  }
+
+  /// Notifications de l'utilisateur (les 30 dernières, non lues d'abord).
+  static Future<({List<Map<String, dynamic>> liste, int nonLues})?> getNotifications() async {
+    try {
+      final response = await get('/api/notifications');
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final liste = (body['notifications'] as List? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      return (liste: liste, nonLues: body['nonLues'] as int? ?? 0);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> lireNotification(String id) async {
+    try {
+      return (await patch('/api/notifications/$id/lire', {})).statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> toutLireNotifications() async {
+    try {
+      return (await patch('/api/notifications/tout-lire', {})).statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> supprimerNotification(String id) async {
+    try {
+      return (await delete('/api/notifications/$id')).statusCode == 200;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -440,6 +637,42 @@ class ApiService {
 
   /// Upload un média (photo/vidéo) de story vers Cloudinary via l'API.
   /// Retourne `{mediaUrl, mediaType}` ou `null` en cas d'échec.
+  /// Export GEDCOM de l'arbre (même fichier que le bouton du web).
+  /// Renvoie le texte du fichier, ou null en cas d'échec.
+  static Future<String?> exportGedcom() async {
+    try {
+      final response = await get('/api/export/gedcom');
+      if (response.statusCode != 200) return null;
+      return utf8.decode(response.bodyBytes);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Import GEDCOM. L'API ne l'accepte que si l'arbre est encore vide.
+  /// Renvoie (erreur, personnes créées, unions créées).
+  static Future<({String? erreur, int personnes, int unions})> importGedcom(File file) async {
+    try {
+      final token = await getToken();
+      final request = http.MultipartRequest('POST', Uri.parse('$_baseUrl/api/import/gedcom'));
+      if (token != null) request.headers['Authorization'] = 'Bearer $token';
+      request.files.add(await http.MultipartFile.fromPath('fichier', file.path));
+      final streamed = await request.send().timeout(const Duration(seconds: 60));
+      final response = await http.Response.fromStream(streamed);
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode == 201) {
+        return (
+          erreur: null,
+          personnes: body['personnesCreees'] as int? ?? 0,
+          unions: body['unionsCreees'] as int? ?? 0,
+        );
+      }
+      return (erreur: body['error'] as String? ?? 'Import impossible', personnes: 0, unions: 0);
+    } catch (_) {
+      return (erreur: 'Impossible de joindre le serveur.', personnes: 0, unions: 0);
+    }
+  }
+
   static Future<Map<String, dynamic>?> uploadStoryMedia(File file) async {
     try {
       final token = await getToken();

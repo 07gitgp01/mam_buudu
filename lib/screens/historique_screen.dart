@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import '../theme/family_connect_theme.dart';
+import 'package:intl/intl.dart';
+import '../theme/mb_theme.dart';
+import '../widgets/mb/mb_components.dart';
 import '../models/activity_log.dart';
 import '../services/activity_service.dart';
 
@@ -50,7 +52,7 @@ class _HistoriqueScreenState extends State<HistoriqueScreen> {
     setState(() {
       if (page == 1) {
         _entries.clear();
-        _hasError = result.entries.isEmpty && result.totalPages == 1 && result.page == 1;
+        _hasError = result.erreur;
       }
       _entries.addAll(result.entries);
       _page = result.page;
@@ -65,8 +67,17 @@ class _HistoriqueScreenState extends State<HistoriqueScreen> {
     if (diff.inSeconds < 60) return "À l'instant";
     if (diff.inMinutes < 60) return 'Il y a ${diff.inMinutes} min';
     if (diff.inHours < 24) return 'Il y a ${diff.inHours} h';
-    if (diff.inDays < 7) return 'Il y a ${diff.inDays} j';
-    return '${date.day}/${date.month}/${date.year}';
+    return DateFormat('HH:mm', 'fr_FR').format(date);
+  }
+
+  /// Titre du jour : « Aujourd'hui », « Hier » ou la date.
+  String _jour(DateTime d) {
+    final now = DateTime.now();
+    final jour = DateTime(d.year, d.month, d.day);
+    final ecart = DateTime(now.year, now.month, now.day).difference(jour).inDays;
+    if (ecart == 0) return 'Aujourd\'hui';
+    if (ecart == 1) return 'Hier';
+    return DateFormat(d.year == now.year ? 'EEEE d MMMM' : 'd MMMM yyyy', 'fr_FR').format(d);
   }
 
   @override
@@ -77,93 +88,123 @@ class _HistoriqueScreenState extends State<HistoriqueScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-
+    final c = context.mb;
     return Scaffold(
-      appBar: AppBar(title: const Text('Historique familial')),
+      backgroundColor: c.bgApp,
+      appBar: AppBar(title: const Text('Historique')),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : _hasError
-              ? Center(
-                  child: Text(
-                    "Impossible de charger l'historique.",
-                    style: FamilyConnectTheme.bodyMedium.copyWith(color: onSurface.withValues(alpha: 0.6)),
-                  ),
-                )
-              : _entries.isEmpty
-                  ? Center(
-                      child: Text(
-                        'Aucune activité pour le moment',
-                        style: FamilyConnectTheme.bodyMedium.copyWith(color: onSurface.withValues(alpha: 0.6)),
-                      ),
-                    )
-                  : RefreshIndicator(
-                      onRefresh: () => _load(1),
-                      child: ListView.separated(
-                        controller: _scrollController,
-                        padding: const EdgeInsets.all(16),
-                        itemCount: _entries.length + (_isLoadingMore ? 1 : 0),
-                        separatorBuilder: (context, index) => const SizedBox(height: 4),
-                        itemBuilder: (context, index) {
-                          if (index >= _entries.length) {
-                            return const Center(
-                              child: Padding(
-                                padding: EdgeInsets.all(16),
-                                child: CircularProgressIndicator(strokeWidth: 2),
+          : RefreshIndicator(
+              onRefresh: () => _load(1),
+              child: _entries.isEmpty
+                  ? ListView(
+                      children: [
+                        const SizedBox(height: 80),
+                        _hasError
+                            ? MBEmptyState(
+                                icon: Icons.cloud_off_rounded,
+                                title: 'Chargement impossible',
+                                message: 'Vérifiez votre connexion internet.',
+                                actionLabel: 'Réessayer',
+                                onAction: () => _load(1),
+                              )
+                            : const MBEmptyState(
+                                icon: Icons.history_rounded,
+                                title: 'Aucune activité pour le moment',
+                                message:
+                                    'Les ajouts et modifications de la famille apparaîtront ici.',
                               ),
-                            );
-                          }
-                          return _buildEntry(_entries[index], onSurface);
-                        },
+                      ],
+                    )
+                  : ListView.builder(
+                      controller: _scrollController,
+                      padding: const EdgeInsets.fromLTRB(
+                        MBSpace.page,
+                        MBSpace.sm,
+                        MBSpace.page,
+                        MBSpace.xxl,
                       ),
+                      itemCount: _entries.length + (_isLoadingMore ? 1 : 0),
+                      itemBuilder: (context, index) {
+                        if (index >= _entries.length) {
+                          return const Padding(
+                            padding: EdgeInsets.all(MBSpace.lg),
+                            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                          );
+                        }
+                        final e = _entries[index];
+                        final local = e.createdAt.toLocal();
+                        final nouveauJour =
+                            index == 0 ||
+                            _jour(_entries[index - 1].createdAt.toLocal()) != _jour(local);
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (nouveauJour)
+                              Padding(
+                                padding: EdgeInsets.only(
+                                  top: index == 0 ? 0 : MBSpace.lg,
+                                  bottom: MBSpace.sm,
+                                  left: 4,
+                                ),
+                                child: Text(
+                                  _jour(local).toUpperCase(),
+                                  style: MBText.overline.copyWith(color: c.primary),
+                                ),
+                              ),
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: MBSpace.sm),
+                              child: _buildEntry(e),
+                            ),
+                          ],
+                        );
+                      },
                     ),
+            ),
     );
   }
 
-  Widget _buildEntry(ActivityLogEntry entry, Color onSurface) {
+  Widget _buildEntry(ActivityLogEntry entry) {
     final label = labelFor(entry);
     final cible = entry.cibleNom;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+    return MBCard(
+      padding: const EdgeInsets.all(MBSpace.md),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(color: label.color.withValues(alpha: 0.12), shape: BoxShape.circle),
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: label.color.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
             child: Icon(label.icon, size: 18, color: label.color),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: MBSpace.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text.rich(
                   TextSpan(
+                    style: MBText.body,
                     children: [
                       TextSpan(
                         text: entry.auteurNom ?? 'Un membre',
-                        style: FamilyConnectTheme.bodyMedium.copyWith(color: onSurface, fontWeight: FontWeight.w600),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      TextSpan(
-                        text: ' ${label.label}',
-                        style: FamilyConnectTheme.bodyMedium.copyWith(color: onSurface.withValues(alpha: 0.85)),
-                      ),
+                      TextSpan(text: ' ${label.label}'),
                       if (cible.isNotEmpty)
                         TextSpan(
                           text: ' $cible',
-                          style: FamilyConnectTheme.bodyMedium.copyWith(color: onSurface, fontWeight: FontWeight.w600),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  _formatDate(entry.createdAt),
-                  style: FamilyConnectTheme.caption.copyWith(color: onSurface.withValues(alpha: 0.5)),
-                ),
+                Text(_formatDate(entry.createdAt.toLocal()), style: MBText.bodySmall),
               ],
             ),
           ),

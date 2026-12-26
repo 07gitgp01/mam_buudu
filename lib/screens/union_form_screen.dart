@@ -5,434 +5,438 @@ import '../models/personne.dart';
 import '../models/date_partielle.dart';
 import '../database/union_repository.dart';
 import '../database/personne_repository.dart';
+import '../theme/mb_theme.dart';
+import '../utils/personne_ui.dart';
 import '../widgets/date_partielle_picker.dart';
-import '../widgets/multi_select_chip.dart';
+import '../widgets/mb/choix_personne.dart';
+import '../widgets/mb/mb_components.dart';
 import '../services/notification_service.dart';
 import '../services/arbre_service.dart';
 import '../services/api_service.dart';
 
+/// Création ou modification d'une union (couple).
+///
+/// Mêmes types et mêmes règles que le web : une ou deux personnes
+/// (l'autre parent peut être inconnu). Une polygamie s'enregistre comme
+/// plusieurs unions d'une même personne.
 class UnionFormScreen extends StatefulWidget {
   final String? personneIdInitiale;
   final Union? union;
 
-  const UnionFormScreen({
-    super.key,
-    this.personneIdInitiale,
-    this.union,
-  });
+  const UnionFormScreen({super.key, this.personneIdInitiale, this.union});
 
   @override
   State<UnionFormScreen> createState() => _UnionFormScreenState();
 }
 
+class _TypeUnion {
+  final String valeur;
+  final String libelle;
+  final IconData icone;
+  const _TypeUnion(this.valeur, this.libelle, this.icone);
+}
+
 class _UnionFormScreenState extends State<UnionFormScreen> {
-  final UnionRepository _unionRepo = UnionRepository();
-  final PersonneRepository _personneRepo = PersonneRepository();
-  final Uuid _uuid = const Uuid();
-  final _formKey = GlobalKey<FormState>();
+  final _unionRepo = UnionRepository();
+  final _personneRepo = PersonneRepository();
 
-  late TextEditingController _lieuDebutController;
-  late TextEditingController _lieuFinController;
-  late TextEditingController _notesController;
+  late final TextEditingController _lieuDebutCtrl;
+  late final TextEditingController _lieuFinCtrl;
+  late final TextEditingController _notesCtrl;
 
-  String? _type;
+  String _type = 'mariage';
   DatePartielle? _dateDebut;
   DatePartielle? _dateFin;
-  List<Personne> _toutesLesPersonnes = [];
-  List<Personne> _participants = [];
-  bool _isLoading = false;
+  bool _terminee = false;
+  List<Personne> _toutes = [];
+  List<Personne> _conjoints = [];
+  bool _chargement = true;
+  bool _enregistrement = false;
 
-  // Types d'unions
-  static const List<String> _typesUnions = [
-    'mariage',
-    'pacs', 
-    'union_libre',
-    'adoption',
-    'polygamie',
+  static const _types = [
+    _TypeUnion('mariage', 'Mariage', Icons.favorite_rounded),
+    _TypeUnion('union_libre', 'Union libre', Icons.favorite_border_rounded),
+    _TypeUnion('fiancailles', 'Fiançailles', Icons.diamond_outlined),
+    _TypeUnion('pacs', 'PACS', Icons.handshake_outlined),
+    _TypeUnion('polygamie', 'Polygamie', Icons.groups_2_outlined),
+    _TypeUnion('adoption', 'Adoption', Icons.child_care_rounded),
   ];
+
+  bool get _edition => widget.union != null;
 
   @override
   void initState() {
     super.initState();
-    _initializeControllers();
-    _loadPersonnes();
+    final u = widget.union;
+    _lieuDebutCtrl = TextEditingController(text: u?.lieuDebut ?? '');
+    _lieuFinCtrl = TextEditingController(text: u?.lieuFin ?? '');
+    _notesCtrl = TextEditingController(text: u?.notes ?? '');
+    _type = u?.type ?? 'mariage';
+    _dateDebut = u?.dateDebut;
+    _dateFin = u?.dateFin;
+    _terminee = u?.dateFin != null || (u?.lieuFin?.isNotEmpty ?? false);
+    _charger();
   }
 
-  void _initializeControllers() {
-    final union = widget.union;
-    
-    _lieuDebutController = TextEditingController(text: union?.lieuDebut ?? '');
-    _lieuFinController = TextEditingController(text: union?.lieuFin ?? '');
-    _notesController = TextEditingController(text: union?.notes ?? '');
-    
-    _type = union?.type;
-    _dateDebut = union?.dateDebut;
-    _dateFin = union?.dateFin;
-    
-    // Si personneIdInitiale est fourni, l'ajouter aux participants par défaut
-    if (widget.personneIdInitiale != null) {
-      // On chargera la personne après avoir chargé toutes les personnes
-    }
-  }
-
-  Future<void> _loadPersonnes() async {
+  Future<void> _charger() async {
     try {
       final personnes = await _personneRepo.getAll();
-      setState(() {
-        _toutesLesPersonnes = personnes;
-        
-        // Ajouter la personne initiale si fournie
-        if (widget.personneIdInitiale != null) {
-          final personneInitiale = personnes.firstWhere(
-            (p) => p.id == widget.personneIdInitiale,
-            orElse: () => personnes.first,
-          );
-          _participants.add(personneInitiale);
-        }
-        
-        // Si mode édition, charger les participants de l'union
-        if (widget.union != null) {
-          _loadParticipants();
-        }
-      });
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erreur lors du chargement: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
+      var conjoints = <Personne>[];
+      if (_edition) {
+        conjoints = await _unionRepo.getParticipants(widget.union!.id);
+      } else if (widget.personneIdInitiale != null) {
+        conjoints = personnes.where((p) => p.id == widget.personneIdInitiale).toList();
       }
-    }
-  }
-
-  Future<void> _loadParticipants() async {
-    try {
-      final participants = await _unionRepo.getParticipants(widget.union!.id);
+      if (!mounted) return;
       setState(() {
-        _participants = participants;
+        _toutes = personnes;
+        _conjoints = conjoints;
+        _chargement = false;
       });
     } catch (e) {
-      print('Erreur lors du chargement des participants: $e');
+      if (!mounted) return;
+      setState(() => _chargement = false);
+      _erreur('Impossible de charger les membres : $e');
     }
   }
 
   @override
   void dispose() {
-    _lieuDebutController.dispose();
-    _lieuFinController.dispose();
-    _notesController.dispose();
+    _lieuDebutCtrl.dispose();
+    _lieuFinCtrl.dispose();
+    _notesCtrl.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.union == null ? 'Nouvelle union' : 'Modifier l\'union'),
-        actions: [
-          if (widget.union != null)
-            IconButton(
-              onPressed: _deleteUnion,
-              icon: const Icon(Icons.delete),
-              tooltip: 'Supprimer',
-            ),
-        ],
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : Form(
-              key: _formKey,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Type d'union
-                    DropdownButtonFormField<String>(
-                      decoration: const InputDecoration(
-                        labelText: 'Type d\'union',
-                        border: OutlineInputBorder(),
-                      ),
-                      initialValue: _type,
-                      items: _typesUnions.map((type) {
-                        return DropdownMenuItem(
-                          value: type,
-                          child: Text(_getTypeDisplay(type)),
-                        );
-                      }).toList(),
-                      onChanged: (value) {
-                        setState(() {
-                          _type = value;
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    
-                    // Date de début
-                    DatePartiellePicker(
-                      initialValue: _dateDebut,
-                      onChanged: (date) {
-                        setState(() {
-                          _dateDebut = date;
-                        });
-                      },
-                      hintText: 'Date de début',
-                    ),
-                    const SizedBox(height: 16),
-                    
-                    // Lieu de début
-                    TextFormField(
-                      controller: _lieuDebutController,
-                      decoration: const InputDecoration(
-                        labelText: 'Lieu de début',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    
-                    // Date de fin
-                    DatePartiellePicker(
-                      initialValue: _dateFin,
-                      onChanged: (date) {
-                        setState(() {
-                          _dateFin = date;
-                        });
-                      },
-                      hintText: 'Date de fin (optionnel)',
-                    ),
-                    const SizedBox(height: 16),
-                    
-                    // Lieu de fin
-                    TextFormField(
-                      controller: _lieuFinController,
-                      decoration: const InputDecoration(
-                        labelText: 'Lieu de fin (optionnel)',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    
-                    // Participants
-                    MultiSelectChip<Personne>(
-                      items: _toutesLesPersonnes,
-                      displayName: (personne) => personne.nomComplet,
-                      selected: _participants,
-                      onChanged: (selected) {
-                        setState(() {
-                          _participants = selected;
-                        });
-      },
-                      label: 'Participants (conjoints)',
-                      allowEmptySelection: false,
-                    ),
-                    const SizedBox(height: 24),
-                    
-                    // Notes
-                    TextFormField(
-                      controller: _notesController,
-                      decoration: const InputDecoration(
-                        labelText: 'Notes',
-                        border: OutlineInputBorder(),
-                        alignLabelWithHint: true,
-                      ),
-                      maxLines: 5,
-                      minLines: 3,
-                    ),
-                    const SizedBox(height: 32),
-                    
-                    // Boutons d'action
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: const Text('Annuler'),
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed: _saveUnion,
-                            child: const Text('Sauvegarder'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
+  void _erreur(String msg) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(msg), backgroundColor: MBColors.error));
+  }
+
+  Future<void> _ajouterConjoint() async {
+    final p = await choisirPersonne(
+      context,
+      personnes: _toutes,
+      titre: 'Choisir un conjoint',
+      exclure: _conjoints.map((p) => p.id).toSet(),
     );
+    if (p == null || !mounted) return;
+    setState(() => _conjoints = [..._conjoints, p]);
   }
 
-  String _getTypeDisplay(String type) {
-    switch (type) {
-      case 'mariage':
-        return 'Mariage';
-      case 'pacs':
-        return 'PACS';
-      case 'union_libre':
-        return 'Union libre';
-      case 'adoption':
-        return 'Adoption';
-      case 'polygamie':
-        return 'Polygamie';
-      default:
-        return type;
-    }
-  }
+  String? _texte(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
 
-  Future<void> _saveUnion() async {
-    final canEdit = await ApiService.userCanEdit();
-    if (!canEdit) {
+  Future<void> _enregistrer() async {
+    FocusScope.of(context).unfocus();
+    if (!await ApiService.userCanEdit()) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Accès refusé : seuls les gestionnaires et administrateurs peuvent modifier les données.'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        _erreur('Seuls les gestionnaires et administrateurs peuvent modifier l\'arbre.');
       }
       return;
     }
-
-    print('=== DÉBUT SAVE UNION ===');
-    print('Mode modification: ${widget.union != null}');
-    print('Type: $_type');
-    print('Participants: ${_participants.length}');
-    for (var p in _participants) {
-      print('  - ${p.nomComplet} (${p.id})');
-    }
-    print('Date début: $_dateDebut');
-    print('Date fin: $_dateFin');
-    
-    if (!_formKey.currentState!.validate()) {
-      print('❌ Formulaire invalide');
+    if (_conjoints.isEmpty) {
+      _erreur('Choisissez au moins une personne.');
       return;
     }
 
-    if (_participants.isEmpty) {
-      print('❌ Aucun participant sélectionné');
-      NotificationService.showError('Veuillez sélectionner au moins un participant');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Veuillez sélectionner au moins un participant'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    print('✅ Formulaire valide, début sauvegarde...');
-    setState(() {
-      _isLoading = true;
-    });
-
-    try {
-      final union = Union(
-        id: widget.union?.id ?? _uuid.v4(),
-        type: _type,
-        dateDebut: _dateDebut,
-        lieuDebut: _lieuDebutController.text.trim().isEmpty 
-            ? null 
-            : _lieuDebutController.text.trim(),
-        dateFin: _dateFin,
-        lieuFin: _lieuFinController.text.trim().isEmpty 
-            ? null 
-            : _lieuFinController.text.trim(),
-        notes: _notesController.text.trim().isEmpty 
-            ? null 
-            : _notesController.text.trim(),
-      );
-      
-      // En ligne d'abord : l'union part au serveur, puis le cache est mis à jour.
+    setState(() => _enregistrement = true);
+    final union = Union(
+      id: widget.union?.id ?? const Uuid().v4(),
+      type: _type,
+      dateDebut: _dateDebut,
+      lieuDebut: _texte(_lieuDebutCtrl),
+      dateFin: _terminee ? _dateFin : null,
+      lieuFin: _terminee ? _texte(_lieuFinCtrl) : null,
+      notes: _texte(_notesCtrl),
+      parentIds: _conjoints.map((p) => p.id).toList(),
       // En modification, on garde les enfants déjà rattachés.
-      final aEnvoyer = Union(
-        id: union.id,
-        type: union.type,
-        dateDebut: union.dateDebut,
-        lieuDebut: union.lieuDebut,
-        dateFin: union.dateFin,
-        lieuFin: union.lieuFin,
-        notes: union.notes,
-        parentIds: _participants.map((p) => p.id).toList(),
-        enfantIds: widget.union?.enfantIds ?? const [],
-      );
-      if (widget.union == null) {
-        await ArbreService().creerUnion(aEnvoyer);
-        NotificationService.showSuccess('Union créée avec succès !');
+      enfantIds: widget.union?.enfantIds ?? const [],
+    );
+    try {
+      if (_edition) {
+        await ArbreService().modifierUnion(union);
+        NotificationService.showSuccess('Union mise à jour');
       } else {
-        await ArbreService().modifierUnion(aEnvoyer);
-        NotificationService.showSuccess('Union mise à jour avec succès !');
+        await ArbreService().creerUnion(union);
+        NotificationService.showSuccess('Union créée');
       }
-
-      print('🏠 Navigation vers l\'écran précédent...');
-      if (mounted) {
-        Navigator.pop(context, true);
-        print('✅ Navigator.pop appelé avec payload: true');
-      }
+      if (mounted) Navigator.pop(context, true);
     } catch (e) {
-      print('❌ ERREUR lors de la sauvegarde: $e');
-      print('Stack trace: ${StackTrace.current}');
-      NotificationService.showError('Erreur lors de la sauvegarde de l\'union: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Erreur lors de la sauvegarde: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      if (mounted) _erreur('Enregistrement impossible : $e');
     } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
-      print('=== FIN SAVE UNION ===');
+      if (mounted) setState(() => _enregistrement = false);
     }
   }
 
-  Future<void> _deleteUnion() async {
-    final confirmed = await showDialog<bool>(
+  Future<void> _supprimer() async {
+    final ok = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Confirmer la suppression'),
+      builder: (ctx) => AlertDialog(
+        title: const Text('Supprimer cette union ?'),
         content: const Text(
-          'Êtes-vous sûr de vouloir supprimer cette union ? Cette action est irréversible.',
+          'Les personnes restent dans l\'arbre, mais le lien de couple est retiré. '
+          'Cette action est définitive.',
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Annuler'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: MBColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Supprimer'),
           ),
         ],
       ),
     );
-
-    if (confirmed == true && widget.union != null) {
-      try {
-        await ArbreService().supprimerUnion(widget.union!.id);
-        if (mounted) {
-          Navigator.pop(context, true);
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Erreur lors de la suppression: $e'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-      }
+    if (ok != true || !mounted) return;
+    try {
+      await ArbreService().supprimerUnion(widget.union!.id);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) _erreur('Suppression impossible : $e');
     }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mb;
+    return Scaffold(
+      backgroundColor: c.bgApp,
+      appBar: AppBar(
+        title: Text(_edition ? 'Modifier l\'union' : 'Nouvelle union'),
+        actions: [
+          if (_edition)
+            IconButton(
+              onPressed: _supprimer,
+              icon: const Icon(Icons.delete_outline_rounded, color: MBColors.error),
+              tooltip: 'Supprimer',
+            ),
+        ],
+      ),
+      body: _chargement
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(
+                MBSpace.page,
+                MBSpace.sm,
+                MBSpace.page,
+                MBSpace.xxl,
+              ),
+              children: [
+                _sectionCouple(c),
+                const SizedBox(height: MBSpace.lg),
+                _sectionType(c),
+                const SizedBox(height: MBSpace.lg),
+                MBFormSection(
+                  icon: Icons.event_outlined,
+                  title: 'Début',
+                  subtitle: 'Tout est facultatif, même la date.',
+                  children: [
+                    DatePartiellePicker(
+                      initialValue: _dateDebut,
+                      hintText: 'Date de l\'union',
+                      onChanged: (d) => setState(() => _dateDebut = d),
+                    ),
+                    const SizedBox(height: MBSpace.md),
+                    TextFormField(
+                      controller: _lieuDebutCtrl,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                        labelText: 'Lieu (facultatif)',
+                        prefixIcon: Icon(Icons.location_on_outlined),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: MBSpace.lg),
+                MBFormSection(
+                  icon: Icons.heart_broken_outlined,
+                  title: 'Fin de l\'union',
+                  subtitle: 'Divorce, séparation ou veuvage.',
+                  trailing: Switch(
+                    value: _terminee,
+                    onChanged: (v) => setState(() => _terminee = v),
+                  ),
+                  children: _terminee
+                      ? [
+                          DatePartiellePicker(
+                            initialValue: _dateFin,
+                            hintText: 'Date de fin',
+                            onChanged: (d) => setState(() => _dateFin = d),
+                          ),
+                          const SizedBox(height: MBSpace.md),
+                          TextFormField(
+                            controller: _lieuFinCtrl,
+                            textCapitalization: TextCapitalization.words,
+                            decoration: const InputDecoration(
+                              labelText: 'Lieu (facultatif)',
+                              prefixIcon: Icon(Icons.location_on_outlined),
+                            ),
+                          ),
+                        ]
+                      : const [],
+                ),
+                const SizedBox(height: MBSpace.lg),
+                MBFormSection(
+                  icon: Icons.sticky_note_2_outlined,
+                  title: 'Notes',
+                  children: [
+                    TextFormField(
+                      controller: _notesCtrl,
+                      minLines: 3,
+                      maxLines: 6,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        hintText: 'Comment ils se sont rencontrés, la cérémonie…',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(MBSpace.page, MBSpace.md, MBSpace.page, MBSpace.md),
+          decoration: const BoxDecoration(
+            color: MBColors.surface,
+            border: Border(top: BorderSide(color: MBColors.borderLight)),
+          ),
+          child: FilledButton.icon(
+            onPressed: _enregistrement || _chargement ? null : _enregistrer,
+            icon: _enregistrement
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Icon(Icons.check_rounded),
+            label: Text(_edition ? 'Enregistrer' : 'Créer l\'union'),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionCouple(MBThemeColors c) {
+    return MBFormSection(
+      icon: Icons.people_alt_outlined,
+      title: 'Le couple',
+      subtitle: 'Si un conjoint est inconnu, laissez sa place vide.',
+      children: [
+        for (var i = 0; i < 2; i++) ...[
+          if (i > 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  const SizedBox(width: 22),
+                  Icon(
+                    Icons.favorite_rounded,
+                    size: 16,
+                    color: MBColors.pink.withValues(alpha: 0.7),
+                  ),
+                ],
+              ),
+            ),
+          i < _conjoints.length ? _conjointRempli(c, _conjoints[i]) : _conjointVide(c, i),
+        ],
+      ],
+    );
+  }
+
+  Widget _conjointRempli(MBThemeColors c, Personne p) {
+    final verrouille = !_edition && p.id == widget.personneIdInitiale;
+    return Container(
+      padding: const EdgeInsets.all(MBSpace.md),
+      decoration: BoxDecoration(color: c.bgMuted, borderRadius: BorderRadius.circular(MBRadius.lg)),
+      child: Row(
+        children: [
+          MBAvatar(
+            initials: PersonneUi.initiales(p),
+            photo: PersonneUi.photo(p),
+            size: 44,
+            background: MBColors.surface,
+          ),
+          const SizedBox(width: MBSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(p.nomComplet, style: MBText.title),
+                Text(PersonneUi.dates(p) ?? 'Date inconnue', style: MBText.bodySmall),
+              ],
+            ),
+          ),
+          if (!verrouille)
+            IconButton(
+              tooltip: 'Retirer',
+              icon: const Icon(Icons.close_rounded, size: 20),
+              onPressed: () => setState(() => _conjoints = [..._conjoints]..remove(p)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _conjointVide(MBThemeColors c, int place) {
+    return InkWell(
+      onTap: _ajouterConjoint,
+      borderRadius: BorderRadius.circular(MBRadius.lg),
+      child: Container(
+        padding: const EdgeInsets.all(MBSpace.md),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(MBRadius.lg),
+          border: Border.all(color: c.primaryBorder, width: 1.5),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(color: c.primaryBg, shape: BoxShape.circle),
+              child: Icon(Icons.person_add_alt_1_rounded, color: c.primary, size: 22),
+            ),
+            const SizedBox(width: MBSpace.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Choisir un membre', style: MBText.title.copyWith(color: c.primary)),
+                  if (place == 1) Text('Facultatif', style: MBText.bodySmall),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: c.primary),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionType(MBThemeColors c) {
+    return MBFormSection(
+      icon: Icons.favorite_outline_rounded,
+      title: 'Type d\'union',
+      children: [
+        Wrap(
+          spacing: MBSpace.sm,
+          runSpacing: MBSpace.sm,
+          children: [
+            for (final t in _types)
+              ChoiceChip(
+                avatar: Icon(
+                  t.icone,
+                  size: 18,
+                  color: _type == t.valeur ? Colors.white : MBColors.textSecondary,
+                ),
+                label: Text(t.libelle),
+                selected: _type == t.valeur,
+                showCheckmark: false,
+                onSelected: (_) => setState(() => _type = t.valeur),
+              ),
+          ],
+        ),
+      ],
+    );
   }
 }

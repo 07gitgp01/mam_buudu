@@ -2,7 +2,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:image_picker/image_picker.dart';
-import '../theme/family_connect_theme.dart';
+import '../theme/mb_theme.dart';
+import '../widgets/mb/mb_components.dart';
 import '../models/photo.dart';
 import '../services/api_service.dart';
 import '../services/photo_service.dart';
@@ -64,7 +65,10 @@ class _PersonAlbumScreenState extends State<PersonAlbumScreen> {
       setState(() => _photos.insert(0, photo));
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Erreur lors de l\'ajout de la photo'), backgroundColor: Colors.red),
+        const SnackBar(
+          content: Text('Erreur lors de l\'ajout de la photo'),
+          backgroundColor: MBColors.error,
+        ),
       );
     }
   }
@@ -138,7 +142,9 @@ class _PersonAlbumScreenState extends State<PersonAlbumScreen> {
             children: [
               Expanded(
                 child: InteractiveViewer(
-                  child: Center(child: CachedNetworkImage(imageUrl: photo.url, fit: BoxFit.contain)),
+                  child: Center(
+                    child: CachedNetworkImage(imageUrl: photo.url, fit: BoxFit.contain),
+                  ),
                 ),
               ),
               if (photo.caption != null)
@@ -155,51 +161,61 @@ class _PersonAlbumScreenState extends State<PersonAlbumScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.mb;
     return Scaffold(
+      backgroundColor: c.bgApp,
       appBar: AppBar(title: Text('Album de ${widget.personneNom}')),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _photos.isEmpty
-              ? Center(
-                  child: Text(
-                    'Aucune photo dans cet album',
-                    style: FamilyConnectTheme.bodyMedium.copyWith(
-                      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+          ? MBEmptyState(
+              icon: Icons.photo_library_outlined,
+              title: 'Aucune photo dans cet album',
+              message: _canEdit
+                  ? 'Ajoutez des photos de ${widget.personneNom} : portraits, fêtes, documents…'
+                  : 'Les photos ajoutées par la famille apparaîtront ici.',
+              actionLabel: _canEdit ? 'Ajouter une photo' : null,
+              onAction: _canEdit ? _addPhoto : null,
+            )
+          : GridView.builder(
+              padding: const EdgeInsets.fromLTRB(MBSpace.page, MBSpace.sm, MBSpace.page, 96),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                crossAxisSpacing: 6,
+                mainAxisSpacing: 6,
+              ),
+              itemCount: _photos.length,
+              itemBuilder: (context, index) {
+                final photo = _photos[index];
+                return InkWell(
+                  onTap: () => _openPhoto(photo),
+                  borderRadius: BorderRadius.circular(MBRadius.md),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(MBRadius.md),
+                    child: CachedNetworkImage(
+                      imageUrl: photo.url,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) => Container(color: c.bgMuted),
+                      errorWidget: (_, __, ___) => Container(
+                        color: c.bgMuted,
+                        child: Icon(Icons.broken_image_outlined, color: c.primary),
+                      ),
                     ),
                   ),
-                )
-              : GridView.builder(
-                  padding: const EdgeInsets.all(8),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    crossAxisSpacing: 4,
-                    mainAxisSpacing: 4,
-                  ),
-                  itemCount: _photos.length,
-                  itemBuilder: (context, index) {
-                    final photo = _photos[index];
-                    return GestureDetector(
-                      onTap: () => _openPhoto(photo),
-                      child: CachedNetworkImage(
-                        imageUrl: photo.url,
-                        fit: BoxFit.cover,
-                        placeholder: (context, url) => Container(
-                          color: Theme.of(context).colorScheme.surfaceVariant,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-      floatingActionButton: _canEdit
-          ? FloatingActionButton(
+                );
+              },
+            ),
+      floatingActionButton: _canEdit && _photos.isNotEmpty
+          ? FloatingActionButton.extended(
               onPressed: _isUploading ? null : _addPhoto,
-              child: _isUploading
+              icon: _isUploading
                   ? const SizedBox(
-                      width: 20,
-                      height: 20,
+                      width: 18,
+                      height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                     )
-                  : const Icon(Icons.add_a_photo),
+                  : const Icon(Icons.add_a_photo_outlined),
+              label: Text(_isUploading ? 'Envoi…' : 'Ajouter'),
             )
           : null,
     );
