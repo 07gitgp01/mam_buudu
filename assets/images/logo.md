@@ -1,19 +1,7 @@
-# Logo de l'application Mam Buudu
+# Logo de Mam Buudu : « L'étreinte »
 
-## Description
-Logo principal de l'application représentant un arbre généalogique moderne.
+Deux parents forment le « m » de Mam ; leurs bras se referment en cour autour de l'enfant, et l'entrée reste ouverte.
 
-## Spécifications
-- Format : PNG avec transparence
-- Taille principale : 120x120px
-- Résolution 2x : 240x240px
-- Icône adaptative pour différentes plateformes
-
-## Utilisation
-- Landing screen (principal)
-- Écran splash
-- Icône de l'application
-- Favicon web
-
-## Note
-Pour le développement, nous utilisons Icons.family_restroom en attendant le logo final.
+- `logo.svg` : version couleur, pour les fonds clairs (vert #15803D, terre #B45A1E).
+- `logo_blanc.svg` : version blanche, pour les fonds verts ou sombres (enfant en #F3B27A). Utilisée par le widget `MBLogo`.
+- `../icon/mam_buudu_icon.png` et `mam_buudu_icon_foreground.png` : sources des icônes d'app (`dart run flutter_launcher_icons`).

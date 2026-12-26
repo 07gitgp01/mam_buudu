@@ -128,6 +128,6 @@ flutter:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "assets/icon/mam_buudu_icon_only.png"
-  adaptive_icon_background: "#87CEEB"
-  adaptive_icon_foreground: "assets/icon/mam_buudu_icon_only.png"
+  image_path: "assets/icon/mam_buudu_icon.png"
+  adaptive_icon_background: "#15803D"
+  adaptive_icon_foreground: "assets/icon/mam_buudu_icon_foreground.png"

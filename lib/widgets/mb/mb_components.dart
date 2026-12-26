@@ -2,10 +2,12 @@ import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../theme/mb_theme.dart';
 
-/// Logo de l'app : l'icône « arbre » du web dans une pastille verte.
+/// Logo de l'app (« L'étreinte ») en blanc dans une pastille aux couleurs du
+/// thème : deux parents dont les bras forment la cour, l'enfant au centre.
 class MBLogo extends StatelessWidget {
   final double size;
   const MBLogo({super.key, this.size = 36});
@@ -24,7 +26,13 @@ class MBLogo extends StatelessWidget {
           colors: [c.primary, c.night],
         ),
       ),
-      child: Icon(Icons.account_tree_rounded, color: Colors.white, size: size * 0.52),
+      alignment: Alignment.center,
+      child: SvgPicture.asset(
+        'assets/images/logo_blanc.svg',
+        width: size * 0.62,
+        height: size * 0.62,
+        excludeFromSemantics: true,
+      ),
     );
   }
 }
