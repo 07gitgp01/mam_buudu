@@ -101,12 +101,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final canEdit = await ApiService.userCanEdit();
     final toutes = await _personnes.getAll();
     final unions = await _unions.getCount();
-    final storyService = FamilyStoryService();
-    if (storyService.stories.isEmpty) await storyService.refresh();
-    final timeline = TimelineService();
-    if (timeline.events.isEmpty) await timeline.refresh();
-    final notifs = role == 'viewonly' ? null : await ApiService.getNotifications();
     if (!mounted) return;
+    // L'arbre est déjà sur l'appareil : on l'affiche sans attendre le réseau.
     setState(() {
       _prenom = prenom;
       _initiales = '${prenom.isNotEmpty ? prenom[0] : ''}${nom.isNotEmpty ? nom[0] : ''}'
@@ -116,12 +112,24 @@ class _HomeScreenState extends State<HomeScreen> {
       _isAdmin = role == 'admin' || role == 'gestionnaire';
       _toutes = toutes;
       _nbUnions = unions;
+      _consultation = role == 'viewonly';
+      _loading = false;
+    });
+
+    final storyService = FamilyStoryService();
+    final timeline = TimelineService();
+    final notifsFutur = role == 'viewonly' ? null : ApiService.getNotifications();
+    await Future.wait([
+      if (storyService.stories.isEmpty) storyService.refresh(),
+      if (timeline.events.isEmpty) timeline.refresh(),
+    ]);
+    final notifs = await notifsFutur;
+    if (!mounted) return;
+    setState(() {
       _nbEvents = timeline.events.length;
       _nonLues = notifs?.nonLues ?? 0;
-      _consultation = role == 'viewonly';
       _stories = storyService.stories.toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      _loading = false;
     });
   }
 

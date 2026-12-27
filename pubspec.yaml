@@ -58,11 +58,13 @@ dependencies:
   crypto: ^3.0.3
   http: ^1.2.1
   local_auth: ^2.3.0
+  local_auth_android: ^1.0.56
   record: ^5.2.0
   audioplayers: ^6.1.0
   qr_flutter: ^4.1.0
   mobile_scanner: ^6.0.2
   google_sign_in: ^7.2.0
+  flutter_secure_storage: ^9.2.4
 
 dependency_overrides:
   # Pub résout par défaut record_linux 0.7.2, incompatible avec

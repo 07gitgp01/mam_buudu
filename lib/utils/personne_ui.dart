@@ -29,6 +29,10 @@ class PersonneUi {
     return pr.split(RegExp(r'\s+')).first;
   }
 
+  /// « de Moussa », « d'Awa ».
+  static String de(String nom) =>
+      RegExp(r'^[aàâeéèêëiîïoôuùûy]', caseSensitive: false).hasMatch(nom) ? 'd\'$nom' : 'de $nom';
+
   static String nom(Personne p) =>
       ((p.nomUsage?.isNotEmpty == true ? p.nomUsage : p.nomNaissance) ?? '').trim();
 

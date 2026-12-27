@@ -64,7 +64,7 @@ class _CreateMembreScreenState extends State<CreateMembreScreen> {
     final nom = p.nomNaissance ?? p.nomUsage ?? '';
     final prenom = p.prenoms ?? '';
 
-    final error = await ApiService.createMembre(
+    Future<CreationMembre> envoyer({bool rattacher = false}) => ApiService.createMembre(
       telephone: _phoneNumber,
       email: _emailCtrl.text.trim().isEmpty ? null : _emailCtrl.text.trim(),
       password: _passwordCtrl.text,
@@ -72,23 +72,88 @@ class _CreateMembreScreenState extends State<CreateMembreScreen> {
       prenom: prenom,
       role: _role,
       personneId: p.id,
+      rattacher: rattacher,
     );
 
+    var res = await envoyer();
     if (!mounted) return;
+
+    // Le numéro a déjà un compte : proposer de l'utiliser plutôt que de bloquer.
+    final code = res.code;
+    final compteConnu = code == 'COMPTE_EXISTANT' || code == 'DEJA_MEMBRE';
+    if (compteConnu) {
+      final ok = await _confirmerRattachement(p, res);
+      if (!mounted) return;
+      if (!ok) {
+        setState(() => _saving = false);
+        return;
+      }
+      res = await envoyer(rattacher: true);
+      if (!mounted) return;
+    }
     setState(() => _saving = false);
 
-    if (error != null) {
+    if (res.error != null) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(error), backgroundColor: MBColors.error));
+      ).showSnackBar(SnackBar(content: Text(res.error!), backgroundColor: MBColors.error));
       return;
     }
-    await _montrerAcces(p);
+    if (code == 'DEJA_MEMBRE') {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Accès de ${p.prenoms ?? p.nomComplet} mis à jour')));
+    } else {
+      await _montrerAcces(p, compteExistant: compteConnu);
+    }
     if (mounted) Navigator.of(context).pop(true);
   }
 
+  static String _libelleRole(Object? role) => switch (role) {
+    'admin' => 'Administrateur',
+    'gestionnaire' => 'Gestionnaire',
+    _ => 'Membre',
+  };
+
+  Future<bool> _confirmerRattachement(Personne p, CreationMembre res) async {
+    final fiche = p.nomComplet;
+    final m = res.membre;
+    final String titre, texte, action;
+    if (m == null) {
+      titre = 'Ce numéro a déjà un compte';
+      texte =
+          'Le numéro $_phoneNumber est déjà utilisé sur Mam Buudu. '
+          'Si c\'est bien celui de $fiche, son compte peut rejoindre votre famille '
+          'comme ${_libelleRole(_role)}.\n\n'
+          'Cette personne garde son numéro et son mot de passe habituels. '
+          'Le mot de passe provisoire ne sera pas utilisé.';
+      action = 'Ajouter';
+    } else {
+      final nom = '${m['prenom'] ?? ''} ${m['nom'] ?? ''}'.trim();
+      final change = m['role'] != m['nouveauRole'];
+      titre = m['estMoi'] == true ? 'C\'est votre numéro' : 'Déjà dans la famille';
+      texte =
+          '${m['estMoi'] == true ? 'Votre compte' : 'Le compte de $nom'} sera relié à la fiche '
+          '$fiche. ${change ? 'Son rôle passe de ${_libelleRole(m['role'])} à ${_libelleRole(m['nouveauRole'])}.' : 'Le rôle ne change pas : ${_libelleRole(m['role'])}.'}'
+          '\n\nLe numéro et le mot de passe restent les mêmes.';
+      action = 'Confirmer';
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(titre),
+        content: Text(texte),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(action)),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   /// Récapitulatif à transmettre à la personne, avec un bouton Partager.
-  Future<void> _montrerAcces(Personne p) async {
+  Future<void> _montrerAcces(Personne p, {bool compteExistant = false}) async {
     final prefs = await SharedPreferences.getInstance();
     final code = prefs.getString('api_famille_code') ?? '';
     if (!mounted) return;
@@ -96,8 +161,7 @@ class _CreateMembreScreenState extends State<CreateMembreScreen> {
         'Votre accès Mam Buudu\n'
         'Code famille : $code\n'
         'Téléphone : $_phoneNumber\n'
-        'Mot de passe : ${_passwordCtrl.text}\n'
-        'Pensez à changer le mot de passe après la première connexion.';
+        '${compteExistant ? 'Mot de passe : celui que vous utilisez déjà sur Mam Buudu.' : 'Mot de passe : ${_passwordCtrl.text}\nPensez à changer le mot de passe après la première connexion.'}';
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -108,7 +172,12 @@ class _CreateMembreScreenState extends State<CreateMembreScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Compte créé pour ${p.prenoms ?? p.nomComplet}', style: MBText.h2),
+              Text(
+                compteExistant
+                    ? '${p.prenoms ?? p.nomComplet} a rejoint la famille'
+                    : 'Compte créé pour ${p.prenoms ?? p.nomComplet}',
+                style: MBText.h2,
+              ),
               const SizedBox(height: MBSpace.xs),
               Text(
                 'Transmettez-lui ces informations pour sa première connexion.',
@@ -260,6 +329,10 @@ class _CreateMembreScreenState extends State<CreateMembreScreen> {
                 const SizedBox(height: MBSpace.md),
                 TextFormField(
                   controller: _passwordCtrl,
+                  textInputAction: TextInputAction.done,
+                  onFieldSubmitted: (_) {
+                    if (!_saving) _save();
+                  },
                   obscureText: !_showPassword,
                   decoration: InputDecoration(
                     labelText: 'Mot de passe provisoire',

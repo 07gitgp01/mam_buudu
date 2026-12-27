@@ -26,6 +26,12 @@ class FamilyStoryService {
     await refresh();
   }
 
+  /// Oublie les stories en mémoire (déconnexion, changement de famille).
+  void vider() {
+    _stories.clear();
+    _storiesController.add(_stories);
+  }
+
   /// Recharge la liste des stories actives de la famille depuis l'API.
   Future<void> refresh() async {
     try {

@@ -40,6 +40,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   bool _showPwUsername = false;
 
   bool _isLoading = false;
+  bool _empreintePossible = false;
 
   final _credFormKey = GlobalKey<FormState>();
 
@@ -47,6 +48,28 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   void initState() {
     super.initState();
     _tabCtrl = TabController(length: 3, vsync: this);
+    _verifierEmpreinte();
+  }
+
+  Future<void> _verifierEmpreinte() async {
+    final possible = await BiometricService.connexionPossible();
+    if (mounted) setState(() => _empreintePossible = possible);
+  }
+
+  Future<void> _connexionEmpreinte() async {
+    setState(() => _isLoading = true);
+    final res = await BiometricService.seConnecter();
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+    switch (res) {
+      case ConnexionEmpreinte.ok:
+        await _finaliserConnexion(serverOk: true);
+      case ConnexionEmpreinte.refusee:
+        _showErr('Empreinte non reconnue. Réessayez ou utilisez votre mot de passe.');
+      case ConnexionEmpreinte.expiree:
+        setState(() => _empreintePossible = false);
+        _showErr('Votre session a expiré. Connectez-vous avec votre mot de passe.');
+    }
   }
 
   @override
@@ -152,6 +175,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   Future<void> _finaliserConnexion({required bool serverOk}) async {
     // L'arbre est chargé pour tous (lecture seule compris) ; pas de biométrie en lecture seule
     final viewonly = await ApiService.isViewonly();
+    if (serverOk && !viewonly) await BiometricService.apresConnexion();
     if (serverOk) {
       if (mounted) {
         setState(() => _isLoading = true);
@@ -178,12 +202,12 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     // Profil non complété → rediriger vers completion
     final profileComplete = await ApiService.hasCompletedProfile();
     if (!profileComplete && mounted) {
-      Navigator.pushReplacementNamed(context, '/complete_profile');
+      Navigator.pushNamedAndRemoveUntil(context, '/complete_profile', (_) => false);
       return;
     }
 
     if (!viewonly) await _offerBiometric();
-    if (mounted) Navigator.pushReplacementNamed(context, '/home');
+    if (mounted) Navigator.pushNamedAndRemoveUntil(context, '/home', (_) => false);
   }
 
   // ── Connexion avec Google ─────────────────────────────────────────────────
@@ -327,7 +351,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       builder: (ctx) => AlertDialog(
         title: const Text('Connexion par empreinte'),
         content: const Text(
-          "Voulez-vous activer la connexion par empreinte digitale pour les prochaines ouvertures ?",
+          'Voulez-vous vous connecter avec votre empreinte la prochaine fois ?\n\n'
+          'Vous pourrez changer d\'avis dans Plus › Compte.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Plus tard')),
@@ -397,6 +422,15 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               ),
               const SizedBox(height: MBSpace.xl),
 
+              if (_empreintePossible) ...[
+                FilledButton.icon(
+                  onPressed: _isLoading ? null : _connexionEmpreinte,
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+                  icon: const Icon(Icons.fingerprint_rounded, size: 26),
+                  label: const Text('Me connecter avec mon empreinte'),
+                ),
+                const SizedBox(height: 12),
+              ],
               if (GoogleAuthService.isConfigured) ...[_googleButton(), const SizedBox(height: 12)],
 
               // ── Accès rapide par QR code (maquette) ───────────────

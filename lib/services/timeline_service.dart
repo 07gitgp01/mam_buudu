@@ -6,6 +6,7 @@ import '../database/personne_repository.dart';
 import '../database/union_repository.dart';
 import '../models/date_partielle.dart';
 import '../models/timeline_event.dart';
+import '../utils/personne_ui.dart';
 import 'api_service.dart';
 
 /// Mapping entre les types French acceptés par l'API (mam_buudu-api,
@@ -54,6 +55,12 @@ class TimelineService {
     await refresh();
   }
 
+  /// Oublie les événements en mémoire (déconnexion, changement de famille).
+  void vider() {
+    _events.clear();
+    _eventsController.add(_events);
+  }
+
   Future<void> refresh() async {
     final custom = <TimelineEvent>[];
     try {
@@ -100,7 +107,7 @@ class TimelineService {
           events.add(
             TimelineEvent(
               id: 'auto-naissance-${p.id}',
-              title: 'Naissance de $nom',
+              title: 'Naissance ${PersonneUi.de(nom)}',
               description: p.lieuNaissance != null
                   ? '$nom est né$genre à ${p.lieuNaissance}.'
                   : '$nom est né$genre dans la famille.',
@@ -119,7 +126,7 @@ class TimelineService {
           events.add(
             TimelineEvent(
               id: 'auto-deces-${p.id}',
-              title: 'Décès de $nom',
+              title: 'Décès ${PersonneUi.de(nom)}',
               description: p.lieuDeces != null
                   ? '$nom nous a quittés à ${p.lieuDeces}.'
                   : '$nom nous a quittés.',

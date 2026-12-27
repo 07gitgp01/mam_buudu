@@ -51,52 +51,51 @@ class _AuthSplashScreenState extends State<AuthSplashScreen> with TickerProvider
     await Future.delayed(const Duration(milliseconds: 1800));
     if (!mounted) return;
 
-    // 1. Session encore valide ?
     final sessionValid = await ApiService.isSessionValid();
+    final viewonly = await ApiService.isViewonly();
 
-    if (!sessionValid) {
-      // Token absent ou expiré → login obligatoire
-      _goToLanding();
-      return;
-    }
-
-    // 2. Profil non complété → demander la question secrète
-    final profileComplete = await ApiService.hasCompletedProfile();
-    if (!profileComplete) {
-      if (mounted) {
-        Navigator.of(context).pushNamedAndRemoveUntil('/complete_profile', (_) => false);
+    // 1. Empreinte activée : elle rouvre aussi une session expirée.
+    // La consultation par QR code ne l'utilise pas.
+    if (!(sessionValid && viewonly)) {
+      await BiometricService.apresConnexion();
+      if (await BiometricService.connexionPossible()) {
+        if (!mounted) return;
+        setState(() => _statusText = 'Posez votre doigt pour déverrouiller');
+        final res = await BiometricService.seConnecter();
+        if (!mounted) return;
+        if (res != ConnexionEmpreinte.ok) {
+          // Refus ou échec : la page de connexion repropose l'empreinte.
+          _goToLogin();
+          return;
+        }
+        await _ouvrir();
+        return;
       }
+    }
+
+    // 2. Token absent ou expiré → accueil public
+    if (!sessionValid) {
+      if (mounted) _goToLanding();
       return;
     }
+    await _ouvrir();
+  }
 
-    // 3. Session valide : biométrie activée sur cet appareil ?
-    final biometricEnabled = await BiometricService.isEnabled();
-
-    if (!biometricEnabled) {
-      // Pas de biométrie configurée → accès direct
-      _goHome();
-      return;
-    }
-
-    // 3. Biométrie activée → demander l'empreinte
-    if (mounted) {
-      setState(() => _statusText = 'Posez votre doigt pour déverrouiller');
-    }
-
-    final authenticated = await BiometricService.authenticate(
-      reason: 'Déverrouillez Mam Buudu avec votre empreinte digitale',
-    );
-
+  /// Ouvre l'app, ou la question secrète si le profil n'est pas complété.
+  Future<void> _ouvrir() async {
+    final profileComplete = await ApiService.hasCompletedProfile();
     if (!mounted) return;
-
-    if (authenticated) {
+    if (profileComplete) {
       _goHome();
     } else {
-      // Échec biométrie → on propose le login classique
-      setState(() => _statusText = 'Authentification échouée');
-      await Future.delayed(const Duration(milliseconds: 800));
-      if (mounted) _goToLanding();
+      Navigator.of(context).pushNamedAndRemoveUntil('/complete_profile', (_) => false);
     }
+  }
+
+  void _goToLogin() {
+    final nav = Navigator.of(context);
+    nav.pushNamedAndRemoveUntil('/landing', (_) => false);
+    nav.pushNamed('/login');
   }
 
   void _goHome() {
