@@ -565,7 +565,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     for (final e in _enfants) {
       reperes.add((
         e.dateNaissance?.annee,
-        'Naissance de ${PersonneUi.prenom(e)}',
+        'Naissance ${PersonneUi.de(PersonneUi.prenom(e))}',
         e.lieuNaissance ?? '',
         Icons.child_friendly_outlined,
         MBColors.terre,

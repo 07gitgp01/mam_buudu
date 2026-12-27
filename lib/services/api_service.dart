@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../database/database_helper.dart';
+import 'family_story_service.dart';
 import 'google_auth_service.dart';
+import 'timeline_service.dart';
 
 /// Résultat d'une recherche de famille
 class FamilleInfo {
@@ -47,8 +49,22 @@ class GoogleLoginResult {
   bool get ok => error == null && familles.isEmpty && !noAccount;
 }
 
+/// Résultat de [ApiService.createMembre]. [code] vaut `COMPTE_EXISTANT` (numéro
+/// connu, hors de la famille) ou `DEJA_MEMBRE` (déjà dans la famille, voir [membre]).
+class CreationMembre {
+  final String? error;
+  final String? code;
+  final Map<String, dynamic>? membre;
+  const CreationMembre({this.error, this.code, this.membre});
+}
+
 class ApiService {
-  static const String _baseUrl = 'https://mam-buudu-api.onrender.com';
+  /// API de production par défaut. Pour tester sur une API locale :
+  /// `flutter run --dart-define=API_URL=http://10.0.2.2:3000`
+  static const String _baseUrl = String.fromEnvironment(
+    'API_URL',
+    defaultValue: 'https://mam-buudu-api.onrender.com',
+  );
   static const Duration _timeout = Duration(seconds: 15);
 
   static String get baseUrl => _baseUrl;
@@ -84,18 +100,82 @@ class ApiService {
     return prefs.getBool('api_profile_complete') ?? true;
   }
 
+  static const _clesSession = [
+    'api_token', 'api_famille_id', 'api_user_id', 'api_user_role',
+    'api_session_expiry', 'api_user_nom', 'api_user_prenom',
+    'api_user_email', 'api_user_telephone', 'api_famille_nom',
+    'api_famille_code', 'api_is_viewonly', 'api_profile_complete',
+  ];
+
   static Future<void> clearToken() async {
     await GoogleAuthService.deconnecter();
+    await _viderFamille();
+    await _effacerSession();
+  }
+
+  /// Efface de l'appareil les données de la famille : cache SQLite et mémoire.
+  static Future<void> _viderFamille() async {
+    FamilyStoryService().vider();
+    TimelineService().vider();
     await DatabaseHelper.instance.clearFamilyData();
+  }
+
+  static Future<void> _effacerSession() async {
     final prefs = await SharedPreferences.getInstance();
-    for (final key in [
-      'api_token', 'api_famille_id', 'api_user_id', 'api_user_role',
-      'api_session_expiry', 'api_user_nom', 'api_user_prenom',
-      'api_user_email', 'api_user_telephone', 'api_famille_nom',
-      'api_famille_code', 'api_is_viewonly', 'api_profile_complete',
-    ]) {
+    for (final key in _clesSession) {
       await prefs.remove(key);
     }
+  }
+
+  // ── Session gardée pour l'empreinte (voir BiometricService) ─────────────────
+
+  /// Copie de la session en cours, ou null s'il n'y en a pas (ou lecture seule).
+  static Future<Map<String, dynamic>?> copieSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getString('api_token') == null || await isViewonly()) return null;
+    return {
+      for (final key in _clesSession)
+        if (prefs.get(key) != null) key: prefs.get(key),
+    };
+  }
+
+  /// Rouvre une session gardée. Renvoie false si le serveur ne l'accepte plus.
+  /// Hors ligne, la session est rouverte : l'app s'ouvre sur le cache.
+  static Future<bool> restaurerSession(Map<String, dynamic> session) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getString('api_famille_id') != session['api_famille_id']) {
+      await _viderFamille();
+    }
+    await _effacerSession();
+    for (final MapEntry(:key, :value) in session.entries) {
+      if (value is bool) await prefs.setBool(key, value);
+      if (value is int) await prefs.setInt(key, value);
+      if (value is String) await prefs.setString(key, value);
+    }
+    await prefs.setInt(
+      'api_session_expiry',
+      DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch,
+    );
+
+    try {
+      final response = await get('/api/familles/current');
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        await clearToken();
+        return false;
+      }
+      if (response.statusCode == 200) {
+        // Le rôle a pu changer depuis la dernière connexion.
+        final membres = (jsonDecode(response.body) as Map)['membres'] as List? ?? [];
+        for (final m in membres.cast<Map>()) {
+          if ((m['user'] as Map?)?['id'] == session['api_user_id']) {
+            await prefs.setString('api_user_role', m['role'] as String);
+          }
+        }
+      }
+    } catch (_) {
+      // Serveur injoignable : on continue sur le cache.
+    }
+    return true;
   }
 
   static Future<Map<String, String>> _authHeaders() async {
@@ -119,7 +199,7 @@ class ApiService {
     if (!isViewonlySession) {
       final ancienneFamilleId = prefs.getString('api_famille_id');
       if (ancienneFamilleId != null && ancienneFamilleId != nouvelleFamilleId) {
-        await DatabaseHelper.instance.clearFamilyData();
+        await _viderFamille();
       }
     }
 
@@ -519,7 +599,10 @@ class ApiService {
   /// Admin/gestionnaire crée un compte pour un membre de la famille.
   /// Seuls telephone + password sont obligatoires ; la question secrète est
   /// demandée au membre lui-même à sa première connexion.
-  static Future<String?> createMembre({
+  ///
+  /// Si le numéro a déjà un compte, le résultat porte un [CreationMembre.code] ;
+  /// rappeler avec [rattacher] pour ajouter ce compte à la famille.
+  static Future<CreationMembre> createMembre({
     required String telephone,
     String? email,
     required String password,
@@ -527,6 +610,7 @@ class ApiService {
     required String prenom,
     required String role,
     String? personneId,
+    bool rattacher = false,
   }) async {
     try {
       final response = await post('/api/auth/membres/create', {
@@ -537,12 +621,21 @@ class ApiService {
         'prenom': prenom,
         'role': role,
         if (personneId != null) 'personneId': personneId,
+        if (rattacher) 'rattacher': true,
       });
       final body = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode == 201) return null;
-      return body['error'] as String? ?? 'Erreur inconnue';
-    } catch (e) {
-      return 'Erreur réseau : $e';
+      if (response.statusCode == 201 || response.statusCode == 200) {
+        return const CreationMembre();
+      }
+      return CreationMembre(
+        error: body['error'] as String? ?? 'Erreur inconnue',
+        code: body['code'] as String?,
+        membre: body['membre'] as Map<String, dynamic>?,
+      );
+    } catch (_) {
+      return const CreationMembre(
+        error: 'Impossible de joindre le serveur. Vérifiez votre connexion.',
+      );
     }
   }
 

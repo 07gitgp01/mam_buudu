@@ -49,7 +49,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
         SnackBar(content: Text(error), backgroundColor: Colors.red),
       );
     } else {
-      Navigator.pushReplacementNamed(context, '/home');
+      Navigator.pushNamedAndRemoveUntil(context, '/home', (_) => false);
     }
   }
 

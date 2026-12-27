@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../services/biometric_service.dart';
 import '../../theme/mb_theme.dart';
 import '../../widgets/mb/mb_components.dart';
 
@@ -48,6 +49,8 @@ class _MoreScreenState extends State<MoreScreen> {
   String _tel = '';
   String _role = '';
   String _famille = '';
+  bool _empreinteDisponible = false;
+  bool _empreinteActive = false;
 
   @override
   void initState() {
@@ -69,6 +72,22 @@ class _MoreScreenState extends State<MoreScreen> {
       _role = prefs.getString('api_user_role') ?? '';
       _famille = prefs.getString('api_famille_nom') ?? '';
     });
+    final disponible = await BiometricService.isAvailable();
+    final active = await BiometricService.isEnabled();
+    if (!mounted) return;
+    setState(() {
+      _empreinteDisponible = disponible;
+      _empreinteActive = active;
+    });
+  }
+
+  Future<void> _changerEmpreinte(bool activer) async {
+    if (activer &&
+        !await BiometricService.authenticate(reason: 'Confirmez votre empreinte')) {
+      return;
+    }
+    await BiometricService.setEnabled(activer);
+    if (mounted) setState(() => _empreinteActive = activer);
   }
 
   String get _roleLabel => switch (_role) {
@@ -206,6 +225,20 @@ class _MoreScreenState extends State<MoreScreen> {
 
           // ── Compte ───────────────────────────────────────────────
           const MBSectionHeader(title: 'Compte'),
+          if (_empreinteDisponible && _role != 'viewonly') ...[
+            MBCard(
+              padding: EdgeInsets.zero,
+              child: SwitchListTile(
+                value: _empreinteActive,
+                onChanged: _changerEmpreinte,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                secondary: Icon(Icons.fingerprint_rounded, color: c.primary, size: 28),
+                title: Text('Connexion par empreinte', style: MBText.title),
+                subtitle: const Text('Ouvrir l\'application sans mot de passe'),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           _Group(
             entries: [
               if (_role != 'viewonly') ...[
